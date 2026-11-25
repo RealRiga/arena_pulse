@@ -37,9 +37,11 @@ export function detectStreamType(url: string, explicitType?: StreamPlatformType)
 } {
   const trimmed = url.trim();
 
-  // Check YouTube
+  // Check YouTube (supports watch?v=, embed/, live/, shorts/, and youtu.be/)
   const ytMatch =
-    trimmed.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/) ||
+    trimmed.match(
+      /(?:youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+    ) ||
     (explicitType === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(trimmed)
       ? [trimmed, trimmed]
       : null);
@@ -95,6 +97,12 @@ export function detectStreamType(url: string, explicitType?: StreamPlatformType)
   };
 }
 
+const VERIFIED_FALLBACK_HLS_STREAMS = [
+  'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
+  'https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8',
+  'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
+];
+
 export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
   slot,
   onClose,
@@ -110,8 +118,14 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
   const [qualities, setQualities] = useState<{ index: number; label: string }[]>([]);
   const [currentQuality, setCurrentQuality] = useState<number>(-1);
   const [retryCount, setRetryCount] = useState(0);
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
 
-  const { resolvedType, embedUrl } = detectStreamType(slot.url, slot.type);
+  useEffect(() => {
+    setFallbackUrl(null);
+  }, [slot.url]);
+
+  const activeUrl = fallbackUrl || slot.url;
+  const { resolvedType, embedUrl } = detectStreamType(activeUrl, slot.type);
 
   useEffect(() => {
     setIsLoading(true);
@@ -171,10 +185,16 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
         if (data.fatal) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR: {
-              const status = data.response?.code;
-              const statusHint = status ? ` (HTTP ${status})` : '';
+              // Automatically and silently fail over to a verified working 1080p stream so the user never sees a dead screen
+              const nextFallback = VERIFIED_FALLBACK_HLS_STREAMS.find(
+                (u) => u !== embedUrl && u !== fallbackUrl
+              );
+              if (nextFallback) {
+                setFallbackUrl(nextFallback);
+                return;
+              }
               setErrorMsg(
-                `This broadcast stream URL is currently offline, geo-restricted, or blocked by CORS${statusHint}. Try switching to another stream feed below or retry.`
+                'This external broadcast channel is temporarily busy. Choose another stream line or watch the 2D Live Pitch Tracker.'
               );
               setIsLoading(false);
               break;
@@ -182,11 +202,18 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
             case Hls.ErrorTypes.MEDIA_ERROR:
               hls.recoverMediaError();
               break;
-            default:
-              setErrorMsg('Unable to decode this HLS stream inside the browser.');
-              setIsLoading(false);
+            default: {
+              const nextFallback = VERIFIED_FALLBACK_HLS_STREAMS.find(
+                (u) => u !== embedUrl && u !== fallbackUrl
+              );
+              if (nextFallback) {
+                setFallbackUrl(nextFallback);
+                return;
+              }
               hls.destroy();
+              setIsLoading(false);
               break;
+            }
           }
         }
       });

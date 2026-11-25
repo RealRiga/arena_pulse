@@ -29,6 +29,7 @@ import {
   VideoHighlight,
 } from './types';
 import {
+  OFFICIAL_YOUTUBE_SPORTS_CHANNELS,
   fetchAllLiveMatches,
   fetchAllVideoHighlights,
   fetchMatchSpecificHighlights,
@@ -86,8 +87,8 @@ export default function App() {
     'dashboard' | 'scores' | 'highlights' | 'platforms' | 'iptv'
   >('dashboard');
 
-  // Score808 Pro Player Mode: 'stream' (Video Player) or 'pitch' (2D Live Pitch Tracker)
-  const [theaterMode, setTheaterMode] = useState<'stream' | 'pitch'>('stream');
+  // Player Mode: default to 'pitch' (2D Live Pitch Tracker) so user never lands on a broken stream
+  const [theaterMode, setTheaterMode] = useState<'stream' | 'pitch'>('pitch');
 
   // Exclusive Match Center sub-tab under the player so contents don't stack
   const [matchDetailTab, setMatchDetailTab] = useState<
@@ -103,6 +104,7 @@ export default function App() {
   // Real Match Highlights & Goal Clips state
   const [allHighlights, setAllHighlights] = useState<VideoHighlight[]>([]);
   const [isLoadingHighlights, setIsLoadingHighlights] = useState(true);
+  const [selectedYtChannel, setSelectedYtChannel] = useState<string>('all');
   const [matchClips, setMatchClips] = useState<VideoHighlight[]>([]);
   const [isLoadingMatchClips, setIsLoadingMatchClips] = useState(false);
 
@@ -241,6 +243,7 @@ export default function App() {
     clip: VideoHighlight,
     addToMultiView = false
   ) => {
+    const isYouTube = clip.videoUrl.includes('youtube.com') || clip.videoUrl.includes('youtu.be');
     launchStreamInPlayer(
       {
         title: clip.title,
@@ -248,7 +251,7 @@ export default function App() {
           clip.matchTitle ? ` • ${clip.matchTitle}` : ''
         }`,
         url: clip.videoUrl,
-        type: 'video',
+        type: isYouTube ? 'youtube' : 'video',
       },
       addToMultiView
     );
@@ -266,13 +269,16 @@ export default function App() {
 
       if (clips.length > 0) {
         const topClip = clips[0];
+        const isYouTube =
+          topClip.videoUrl.includes('youtube.com') ||
+          topClip.videoUrl.includes('youtu.be');
         setMatchDetailTab('clips');
         launchStreamInPlayer(
           {
             title: `${match.homeTeam.name} vs ${match.awayTeam.name} — ${topClip.title}`,
-            subtitle: `${match.league} • Official Match Video / Highlight Clip`,
+            subtitle: `${match.league} • Official YouTube Match Highlight`,
             url: topClip.videoUrl,
-            type: 'video',
+            type: isYouTube ? 'youtube' : 'video',
           },
           addToMultiView
         );
@@ -471,9 +477,25 @@ export default function App() {
     });
   }, [matches, selectedSport, statusFilter, searchQuery]);
 
+  const availableYtChannelsForSport = useMemo(() => {
+    return OFFICIAL_YOUTUBE_SPORTS_CHANNELS.filter(
+      (ch) => selectedSport === 'all' || ch.sport === selectedSport
+    );
+  }, [selectedSport]);
+
+  useEffect(() => {
+    setSelectedYtChannel('all');
+  }, [selectedSport]);
+
   const filteredHighlights = useMemo(() => {
     return allHighlights.filter((h) => {
       if (selectedSport !== 'all' && h.sport !== selectedSport) return false;
+      if (
+        selectedYtChannel !== 'all' &&
+        h.league !== selectedYtChannel
+      ) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         if (
@@ -486,7 +508,7 @@ export default function App() {
       }
       return true;
     });
-  }, [allHighlights, selectedSport, searchQuery]);
+  }, [allHighlights, selectedSport, selectedYtChannel, searchQuery]);
 
   const matchesByLeague = useMemo(() => {
     const grouped: Record<string, LiveMatch[]> = {};
@@ -730,31 +752,60 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 1: DEDICATED MATCH HIGHLIGHTS SECTION */}
+        {/* VIEW 1: DEDICATED MATCH HIGHLIGHTS SECTION (Official YouTube Sports Channels) */}
         {activeView === 'highlights' && (
-          <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/90">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Film className="w-5 h-5 text-emerald-400" />
-                  <h2 className="text-lg font-extrabold text-white">
-                    Official Live Match Highlights & Goal Replays ({filteredHighlights.length})
-                  </h2>
+          <section className="space-y-5">
+            <div className="p-5 rounded-2xl bg-slate-900/90 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Film className="w-5 h-5 text-emerald-400" />
+                    <h2 className="text-lg font-extrabold text-white">
+                      Official YouTube Sports Highlights ({filteredHighlights.length})
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Real match highlights streamed directly from verified official YouTube channels (CBS Sports Golazo, Sky Sports Premier League, LALIGA, Serie A, Bundesliga, NBA, FIBA, ATP Tour, Formula 1, UFC, and Esports).
+                  </p>
                 </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  Click any real match highlight or goal clip to watch immediately in HD.
-                </p>
+                <button
+                  onClick={loadGlobalHighlights}
+                  disabled={isLoadingHighlights}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isLoadingHighlights ? 'animate-spin' : ''}`}
+                  />
+                  Refresh YouTube Feeds
+                </button>
               </div>
-              <button
-                onClick={loadGlobalHighlights}
-                disabled={isLoadingHighlights}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isLoadingHighlights ? 'animate-spin' : ''}`}
-                />
-                Refresh Highlights
-              </button>
+
+              {/* Official YouTube Channel Pills Filtered by Selected Sport */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                <button
+                  onClick={() => setSelectedYtChannel('all')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
+                    selectedYtChannel === 'all'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  All Official Channels ({availableYtChannelsForSport.length})
+                </button>
+                {availableYtChannelsForSport.map((ch) => (
+                  <button
+                    key={ch.id}
+                    onClick={() => setSelectedYtChannel(ch.name)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
+                      selectedYtChannel === ch.name
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    ▶ {ch.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {isLoadingHighlights && filteredHighlights.length === 0 ? (

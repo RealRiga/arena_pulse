@@ -19,11 +19,9 @@ export const FREE_SPORTS_PLATFORMS: FreePlatformEntry[] = [
     region: 'US / Global FAST',
     description: '24/7 free streaming football network covering UEFA Champions League studio shows, Serie A, NWSL, EFL, and live selected matches via Pluto TV & CBS Sports.',
     url: 'https://www.cbssports.com/watch/cbs-sports-golazo-network',
-    streamUrl: 'https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8',
-    streamType: 'hls',
     badge: '24/7 Free Network',
     color: 'from-emerald-600 to-teal-500',
-    features: ['Live Match Coverage', 'Morning Footy & Scoreboard', 'Direct In-App HLS'],
+    features: ['Live Match Coverage', 'Morning Footy & Scoreboard', 'No Subscription Needed'],
   },
   {
     id: 'cazetv-youtube',
@@ -125,15 +123,6 @@ export const FREE_SPORTS_PLATFORMS: FreePlatformEntry[] = [
 
 export const BUILTIN_FREE_IPTV_CHANNELS: IPTVChannel[] = [
   {
-    id: 'cbs-golazo-hls',
-    name: 'CBS Sports Golazo Network (24/7 Football)',
-    group: 'Football Network',
-    country: 'US / Global',
-    sport: 'football',
-    language: 'EN',
-    url: 'https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8',
-  },
-  {
     id: 'bein-xtra-es-hls',
     name: 'beIN SPORTS XTRA (1080p Football FTA)',
     group: 'Football & International',
@@ -141,15 +130,6 @@ export const BUILTIN_FREE_IPTV_CHANNELS: IPTVChannel[] = [
     sport: 'football',
     language: 'ES',
     url: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
-  },
-  {
-    id: 'a-spor-fta',
-    name: 'A Spor HD (24/7 Football & Sports FTA)',
-    group: 'Football & Sports TV',
-    country: 'Global / TR',
-    sport: 'football',
-    language: 'TR',
-    url: 'https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8',
   },
   {
     id: 'africa24-sport-hls',
@@ -277,18 +257,6 @@ export function buildMatchStreams(
         badge: 'Match Search',
       },
       {
-        id: 'cbs-golazo-hls',
-        label: 'CBS Sports Golazo 24/7 Football Studio (.m3u8)',
-        platform: 'CBS Sports Golazo HLS',
-        type: 'hls',
-        url: 'https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8',
-        quality: '720p60 HD',
-        language: 'EN',
-        isFreeOfficial: true,
-        badge: '24/7 Football TV',
-        isLinearChannel: true,
-      },
-      {
         id: 'bein-xtra-hls',
         label: 'beIN SPORTS XTRA 24/7 Live Football TV (.m3u8)',
         platform: 'beIN SPORTS XTRA HLS',
@@ -298,18 +266,6 @@ export function buildMatchStreams(
         language: 'ES',
         isFreeOfficial: true,
         badge: '24/7 Football TV',
-        isLinearChannel: true,
-      },
-      {
-        id: 'aspor-hls',
-        label: 'A Spor 24/7 Football Broadcast (.m3u8)',
-        platform: 'Built-in HLS Player',
-        type: 'hls',
-        url: 'https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8',
-        quality: '1080p HD',
-        language: 'TR',
-        isFreeOfficial: true,
-        badge: '24/7 Sports TV',
         isLinearChannel: true,
       },
       {
