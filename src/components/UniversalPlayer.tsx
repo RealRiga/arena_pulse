@@ -1,0 +1,418 @@
+import React, { useEffect, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import {
+  AlertCircle,
+  ExternalLink,
+  Maximize2,
+  PictureInPicture2,
+  Play,
+  Radio,
+  RefreshCw,
+  Settings,
+  Tv,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { StreamPlatformType } from '../types';
+
+export interface ActiveStreamSlot {
+  id: string;
+  title: string;
+  subtitle?: string;
+  url: string;
+  type?: StreamPlatformType;
+  externalUrl?: string;
+}
+
+interface UniversalPlayerProps {
+  slot: ActiveStreamSlot;
+  onClose?: () => void;
+  isMultiView?: boolean;
+}
+
+export function detectStreamType(url: string, explicitType?: StreamPlatformType): {
+  resolvedType: 'hls' | 'youtube' | 'twitch' | 'video' | 'iframe';
+  embedUrl: string;
+} {
+  const trimmed = url.trim();
+
+  // Check YouTube
+  const ytMatch =
+    trimmed.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/) ||
+    (explicitType === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(trimmed)
+      ? [trimmed, trimmed]
+      : null);
+
+  if (ytMatch && ytMatch[1]) {
+    return {
+      resolvedType: 'youtube',
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`,
+    };
+  }
+
+  // Check Twitch
+  const twitchUrlMatch = trimmed.match(/twitch\.tv\/([a-zA-Z0-9_]+)/);
+  if (twitchUrlMatch && twitchUrlMatch[1] && twitchUrlMatch[1] !== 'directory') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+    return {
+      resolvedType: 'twitch',
+      embedUrl: `https://player.twitch.tv/?channel=${twitchUrlMatch[1]}&parent=${host}&parent=localhost&parent=127.0.0.1&autoplay=true`,
+    };
+  }
+
+  if (explicitType === 'twitch' && !trimmed.startsWith('http')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+    return {
+      resolvedType: 'twitch',
+      embedUrl: `https://player.twitch.tv/?channel=${trimmed}&parent=${host}&parent=localhost&parent=127.0.0.1&autoplay=true`,
+    };
+  }
+
+  // Check HLS (.m3u8)
+  if (
+    explicitType === 'hls' ||
+    /\.m3u8(\?.*)?$/i.test(trimmed) ||
+    trimmed.includes('.m3u8')
+  ) {
+    return {
+      resolvedType: 'hls',
+      embedUrl: trimmed,
+    };
+  }
+
+  // Direct MP4/WebM
+  if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(trimmed)) {
+    return {
+      resolvedType: 'video',
+      embedUrl: trimmed,
+    };
+  }
+
+  return {
+    resolvedType: 'iframe',
+    embedUrl: trimmed,
+  };
+}
+
+export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
+  slot,
+  onClose,
+  isMultiView = false,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [qualities, setQualities] = useState<{ index: number; label: string }[]>([]);
+  const [currentQuality, setCurrentQuality] = useState<number>(-1);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const { resolvedType, embedUrl } = detectStreamType(slot.url, slot.type);
+
+  useEffect(() => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    setQualities([]);
+    setCurrentQuality(-1);
+
+    if (resolvedType !== 'hls') {
+      if (resolvedType === 'video') {
+        const v = videoRef.current;
+        if (v) {
+          v.play().catch(() => {
+            v.muted = true;
+            setIsMuted(true);
+            v.play().catch(() => {});
+          });
+        }
+      }
+      const timer = setTimeout(() => setIsLoading(false), 500);
+      return () => clearTimeout(timer);
+    }
+
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+      });
+      hlsRef.current = hls;
+
+      hls.loadSource(embedUrl);
+      hls.attachMedia(video);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+        setIsLoading(false);
+        const levels = data.levels.map((lvl, idx) => ({
+          index: idx,
+          label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)}kbps`,
+        }));
+        setQualities(levels);
+        video.play().catch(() => {
+          // Autoplay often requires muted first
+          video.muted = true;
+          setIsMuted(true);
+          video.play().catch(() => {});
+        });
+      });
+
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) {
+          switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR: {
+              const status = data.response?.code;
+              const statusHint = status ? ` (HTTP ${status})` : '';
+              setErrorMsg(
+                `This broadcast stream URL is currently offline, geo-restricted, or blocked by CORS${statusHint}. Try switching to another stream feed below or retry.`
+              );
+              setIsLoading(false);
+              break;
+            }
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              hls.recoverMediaError();
+              break;
+            default:
+              setErrorMsg('Unable to decode this HLS stream inside the browser.');
+              setIsLoading(false);
+              hls.destroy();
+              break;
+          }
+        }
+      });
+
+      return () => {
+        hls.destroy();
+        hlsRef.current = null;
+      };
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = embedUrl;
+      video.addEventListener('loadedmetadata', () => {
+        setIsLoading(false);
+        video.play().catch(() => {});
+      });
+      video.addEventListener('error', () => {
+        setErrorMsg('Failed to load native HLS stream.');
+        setIsLoading(false);
+      });
+    } else {
+      setErrorMsg('HLS playback is not supported in this browser.');
+      setIsLoading(false);
+    }
+  }, [embedUrl, resolvedType, retryCount]);
+
+  const handleQualityChange = (levelIndex: number) => {
+    setCurrentQuality(levelIndex);
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = levelIndex;
+    }
+  };
+
+  const toggleMute = () => {
+    if (!videoRef.current) return;
+    videoRef.current.muted = !videoRef.current.muted;
+    setIsMuted(videoRef.current.muted);
+  };
+
+  const togglePiP = async () => {
+    try {
+      if (videoRef.current && document.pictureInPictureEnabled) {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else {
+          await videoRef.current.requestPictureInPicture();
+        }
+      }
+    } catch {
+      // PiP not supported on iframe
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex flex-col bg-slate-950 rounded-2xl overflow-hidden shadow-2xl group"
+    >
+      {/* Top Stream Header Bar */}
+      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900/95 text-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            {resolvedType.toUpperCase()}
+          </span>
+          <span className="font-semibold text-slate-100 truncate">{slot.title}</span>
+          {slot.subtitle && (
+            <span className="text-slate-400 hidden sm:inline truncate">
+              • {slot.subtitle}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {resolvedType === 'hls' && qualities.length > 0 && (
+            <div className="relative flex items-center">
+              <Settings className="w-3.5 h-3.5 text-slate-400 mr-1" />
+              <select
+                value={currentQuality}
+                onChange={(e) => handleQualityChange(Number(e.target.value))}
+                className="bg-slate-800 text-slate-200 text-[11px] rounded px-1.5 py-0.5 border border-slate-700 focus:outline-none focus:border-emerald-500"
+                title="Stream Quality"
+              >
+                <option value={-1}>Auto HD</option>
+                {qualities.map((q) => (
+                  <option key={q.index} value={q.index}>
+                    {q.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {resolvedType === 'hls' && (
+            <>
+              <button
+                onClick={toggleMute}
+                className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+                title={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-amber-400" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <button
+                onClick={togglePiP}
+                className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+                title="Picture-in-Picture"
+              >
+                <PictureInPicture2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+
+          <button
+            onClick={() => setRetryCount((c) => c + 1)}
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            title="Reload Stream"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+
+          <a
+            href={slot.externalUrl || slot.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            title="Open Source in New Tab"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+
+          <button
+            onClick={toggleFullscreen}
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            title="Fullscreen"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition"
+              title="Close Stream Slot"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Video Surface */}
+      <div
+        className={`relative w-full bg-black ${
+          isMultiView ? 'aspect-video' : 'aspect-video max-h-[72vh]'
+        }`}
+      >
+        {isLoading && !errorMsg && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-xs">
+            <div className="w-10 h-10 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin mb-3" />
+            <p className="text-xs font-medium text-slate-300">
+              Connecting to live broadcast feed...
+            </p>
+            <p className="text-[11px] text-slate-500 mt-1 max-w-md truncate px-4">
+              {embedUrl}
+            </p>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/95 p-6 text-center">
+            <AlertCircle className="w-10 h-10 text-amber-400 mb-3" />
+            <h4 className="text-sm font-semibold text-slate-100 mb-1">
+              Stream Playback Notice
+            </h4>
+            <p className="text-xs text-slate-400 max-w-md mb-4">{errorMsg}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                onClick={() => setRetryCount((c) => c + 1)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Connection
+              </button>
+              <a
+                href={slot.externalUrl || slot.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Launch Direct Stream / External Player
+              </a>
+            </div>
+          </div>
+        )}
+
+        {resolvedType === 'hls' || resolvedType === 'video' ? (
+          <video
+            ref={videoRef}
+            controls
+            playsInline
+            src={resolvedType === 'video' ? embedUrl : undefined}
+            className="w-full h-full object-contain bg-black"
+          />
+        ) : (
+          <iframe
+            key={`${embedUrl}-${retryCount}`}
+            src={embedUrl}
+            title={slot.title}
+            className="w-full h-full border-0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+          />
+        )}
+      </div>
+    </div>
+  );
+};

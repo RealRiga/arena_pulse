@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+}
+
+/* Sporty Arena Stadium Background Mesh */
+html:not(.dark) {
+  color-scheme: light;
+}
+
+html:not(.dark) body,
+html:not(.dark) .sporty-bg {
+  background-color: #f4f7f9 !important;
+  background-image:
+    radial-gradient(at 12% 0%, rgba(16, 185, 129, 0.12) 0px, transparent 50%),
+    radial-gradient(at 88% 0%, rgba(14, 165, 233, 0.10) 0px, transparent 50%),
+    radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.07) 0px, transparent 55%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(15, 23, 42, 0.014) 0px,
+      rgba(15, 23, 42, 0.014) 1px,
+      transparent 1px,
+      transparent 14px
+    ) !important;
+  background-attachment: fixed;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body,
+html.dark .sporty-bg {
+  background-color: #060b13 !important;
+  background-image:
+    radial-gradient(at 15% 0%, rgba(16, 185, 129, 0.16) 0px, transparent 48%),
+    radial-gradient(at 85% 5%, rgba(6, 182, 212, 0.12) 0px, transparent 48%),
+    radial-gradient(at 50% 100%, rgba(244, 63, 94, 0.08) 0px, transparent 55%) !important;
+  background-attachment: fixed;
+}
+
+/* Remove all card borders globally for a clean, modern borderless athletic card look */
+.border,
+.border-t,
+.border-b,
+.border-slate-900,
+.border-slate-800,
+.border-slate-800\/90,
+.border-slate-800\/80,
+.border-slate-800\/70,
+.border-slate-800\/60,
+.border-slate-700,
+.border-emerald-500\/30,
+.border-emerald-500\/40,
+.border-emerald-500\/50,
+.border-rose-500\/30,
+.border-rose-500\/40,
+.border-amber-500\/30,
+.border-amber-500\/40 {
+  border-color: transparent !important;
+  border-width: 0px !important;
+}
+
+.divide-y > :not([hidden]) ~ :not([hidden]) {
+  border-top-width: 0px !important;
+  border-color: transparent !important;
+}
+
+/* Surface & Card Elevation in White (Light) Default Mode */
+html:not(.dark) .bg-slate-950 {
+  background-color: #ffffff !important;
+}
+html:not(.dark) .bg-slate-950\/95,
+html:not(.dark) .bg-slate-950\/90 {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+}
+html:not(.dark) .bg-slate-950\/80,
+html:not(.dark) .bg-slate-950\/70,
+html:not(.dark) .bg-slate-950\/60,
+html:not(.dark) .bg-slate-950\/50,
+html:not(.dark) .bg-slate-950\/40 {
+  background-color: #f1f5f9 !important;
+}
+
+html:not(.dark) .bg-slate-900,
+html:not(.dark) .bg-slate-900\/95,
+html:not(.dark) .bg-slate-900\/90,
+html:not(.dark) .bg-slate-900\/70,
+html:not(.dark) .bg-slate-900\/60 {
+  background-color: #ffffff !important;
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
+}
+
+html:not(.dark) .bg-slate-800,
+html:not(.dark) .bg-slate-800\/90,
+html:not(.dark) .bg-slate-800\/80 {
+  background-color: #eef2f6 !important;
+}
+
+html:not(.dark) .hover\:bg-slate-950:hover,
+html:not(.dark) .hover\:bg-slate-950\/50:hover,
+html:not(.dark) .hover\:bg-slate-900:hover {
+  background-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .hover\:bg-slate-800:hover,
+html:not(.dark) .hover\:bg-slate-700:hover {
+  background-color: #cbd5e1 !important;
+}
+
+/* Text color remapping for high-contrast readability on white */
+html:not(.dark) .text-white:not(.bg-emerald-600 *):not(.bg-rose-600 *):not(.from-emerald-500 *) {
+  color: #0f172a;
+}
+
+/* Keep white text on solid accent buttons/badges */
+html:not(.dark) .bg-emerald-600,
+html:not(.dark) .bg-emerald-600\/90,
+html:not(.dark) .bg-rose-600,
+html:not(.dark) .bg-gradient-to-r,
+html:not(.dark) .bg-gradient-to-br {
+  color: #ffffff !important;
+}
+html:not(.dark) .bg-emerald-600 .text-white,
+html:not(.dark) .bg-rose-600 .text-white,
+html:not(.dark) .bg-gradient-to-br .text-white {
+  color: #ffffff !important;
+}
+
+html:not(.dark) .text-slate-100 {
+  color: #0f172a !important;
+}
+html:not(.dark) .text-slate-200 {
+  color: #1e293b !important;
+}
+html:not(.dark) .text-slate-300 {
+  color: #334155 !important;
+}
+html:not(.dark) .text-slate-400 {
+  color: #475569 !important;
+}
+html:not(.dark) .text-slate-500 {
+  color: #64748b !important;
+}
+
+html:not(.dark) .text-emerald-400 {
+  color: #059669 !important;
+}
+html:not(.dark) .text-emerald-300 {
+  color: #047857 !important;
+}
+html:not(.dark) .text-rose-400 {
+  color: #e11d48 !important;
+}
+html:not(.dark) .text-amber-300 {
+  color: #d97706 !important;
+}
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
