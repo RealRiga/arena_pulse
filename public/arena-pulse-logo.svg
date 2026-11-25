@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="ap-bg" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="50%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="ap-glow" x1="20" y1="20" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" />
+      <stop offset="100%" stop-color="#FFFFFF" />
+    </linearGradient>
+  </defs>
+  <!-- Outer Stadium Shield / Squircle -->
+  <rect x="6" y="6" width="108" height="108" rx="28" fill="url(#ap-bg)" />
+  <!-- Inner Stadium Track Ring -->
+  <rect x="16" y="16" width="88" height="88" rx="20" stroke="white" stroke-opacity="0.22" stroke-width="3" />
+  <!-- Center Pitch Circle -->
+  <circle cx="60" cy="60" r="24" stroke="white" stroke-opacity="0.18" stroke-width="3" />
+  <!-- Dynamic Arena Pulse Waveform + Play Apex -->
+  <path
+    d="M22 64H36L45 40L57 82L69 32L79 64H98"
+    stroke="url(#ap-glow)"
+    stroke-width="8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Live Broadcast Beacon Dot -->
+  <circle cx="94" cy="30" r="7" fill="#F43F5E" stroke="white" stroke-width="2.5" />
+</svg>

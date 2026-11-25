@@ -236,7 +236,7 @@ export const LivePitchTracker: React.FC<LivePitchTrackerProps> = ({ match }) => 
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">
             <Activity className="w-3 h-3" />
-            808 PRO PITCH TRACKER
+            ARENAPULSE LIVE PITCH TRACKER
           </span>
           <span className="text-slate-300 font-medium truncate">
             {match.league} {match.venue ? `• ${match.venue}` : ''}

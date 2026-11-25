@@ -531,16 +531,17 @@ export default function App() {
           {/* Brand */}
           <div
             onClick={() => setActiveView('dashboard')}
-            className="flex items-center gap-3 cursor-pointer"
+            className="flex items-center gap-3 cursor-pointer group"
           >
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/25">
-              <Radio className="w-5 h-5 text-white animate-pulse" />
-            </div>
+            <img
+              src="/arena-pulse-logo.svg"
+              alt="ArenaPulse Logo"
+              className="w-10 h-10 rounded-2xl shadow-lg shadow-emerald-500/25 group-hover:scale-105 transition duration-200"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-black tracking-tight text-white">
-                  SCORE<span className="text-emerald-400">808</span>{' '}
-                  <span className="text-xs font-extrabold text-slate-400">PRO</span>
+                  Arena<span className="text-emerald-400">Pulse</span>
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-rose-500/15 text-rose-400">
                   ● {liveNowTotalCount} LIVE
@@ -681,7 +682,7 @@ export default function App() {
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
                   selectedSport === tab.id
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-slate-900/80 text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                    : 'bg-slate-800 text-slate-300 hover:text-slate-100 hover:bg-slate-700'
                 }`}
               >
                 {tab.label}
@@ -847,7 +848,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <Activity className="w-5 h-5 text-emerald-400" />
                   <h2 className="text-lg font-extrabold text-white">
-                    Score808 Live Scoreboard & Match Center
+                    ArenaPulse Live Scoreboard & Match Center
                   </h2>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
