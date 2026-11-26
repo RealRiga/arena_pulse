@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, Play, Sparkles, TrendingUp } from 'lucide-react';
 import {
   LiveMatch,
@@ -229,7 +229,7 @@ export function StandardMatchTimeline({
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                   ⚠️ Fouls & Minute-by-Minute Play-by-Play
                 </p>
-                <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1.5 pr-1">
                   {(timelineFilter === 'fouls'
                     ? summary.commentary.filter((c) => c.category === 'foul')
                     : summary.commentary.slice(0, 45)
@@ -613,10 +613,58 @@ export function MatchDetailPanel({
   const [timelineFilter, setTimelineFilter] = useState<
     'all' | 'goals' | 'subs' | 'cards' | 'fouls'
   >('all');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setTimelineFilter('all');
   }, [match.id]);
+
+  useEffect(() => {
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [match.id, activeTab]);
+
+  // Isolate wheel scrolling inside the desktop sticky card so scrolling on it never shifts the left list
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (window.innerWidth < 1024) return;
+      if (e.deltaY === 0 && e.deltaX === 0) return;
+
+      const body = scrollBodyRef.current;
+      let node = e.target as HTMLElement | null;
+      let canScrollInDeltaDir = false;
+
+      while (node && node !== panel.parentElement) {
+        if (node.scrollHeight > node.clientHeight + 1) {
+          const overflowY = window.getComputedStyle(node).overflowY;
+          if (overflowY === 'auto' || overflowY === 'scroll') {
+            const atTop = node.scrollTop <= 0;
+            const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
+            if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atBottom)) {
+              canScrollInDeltaDir = true;
+              break;
+            }
+          }
+        }
+        node = node.parentElement;
+      }
+
+      if (!canScrollInDeltaDir) {
+        e.preventDefault();
+        if (body && body.scrollHeight > body.clientHeight + 1 && !(body.contains(e.target as Node))) {
+          body.scrollTop += e.deltaY;
+        }
+      }
+    };
+
+    panel.addEventListener('wheel', handleWheel, { passive: false });
+    return () => panel.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const activeKeyEvents = useMemo(() => {
     if (summary?.keyEvents && summary.keyEvents.length > 0) {
@@ -643,9 +691,12 @@ export function MatchDetailPanel({
   const awayLines = match.awayTeam.linescores || summary?.awayLinescores || [];
 
   return (
-    <div className="rounded-2xl bg-slate-900/90 p-5 space-y-4">
+    <div
+      ref={panelRef}
+      className="rounded-2xl bg-slate-900/90 p-5 flex flex-col gap-4 lg:max-h-[calc(100vh-8rem)] overflow-hidden overscroll-contain"
+    >
       {/* Header Banner */}
-      <div className="space-y-3">
+      <div className="space-y-3 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             <span className="text-emerald-400">{match.league}</span>
@@ -743,7 +794,7 @@ export function MatchDetailPanel({
       </div>
 
       {/* 5 Exclusive Sub-Tabs */}
-      <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
         {(
           [
             {
@@ -777,7 +828,10 @@ export function MatchDetailPanel({
       </div>
 
       {/* Sub-Tab Content */}
-      <div className="max-h-[680px] overflow-y-auto pr-0.5 space-y-4">
+      <div
+        ref={scrollBodyRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 space-y-4"
+      >
         {activeTab === 'events' && (
           <StandardMatchTimeline
             match={match}
