@@ -10,7 +10,7 @@ interface ProxyResponse {
   json(body: unknown): void;
 }
 
-const ALLOWED_PATHS = new Set(['feeds/videos.xml', 'results']);
+const ALLOWED_PATHS = new Set(['feeds/videos.xml', 'results', 'oembed']);
 
 export default async function handler(req: ProxyRequest, res: ProxyResponse) {
   if (req.method && req.method !== 'GET') {

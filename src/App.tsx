@@ -244,8 +244,23 @@ export default function App() {
   const [liveMatchStreams, setLiveMatchStreams] = useState<VideoHighlight[]>([]);
   const [isLoadingLiveStreams, setIsLoadingLiveStreams] = useState(false);
 
+
+
   // IPTV Channels state
   const [channels, setChannels] = useState<IPTVChannel[]>(() => getInitialChannels());
+
+  // Free-to-air channels (iptv-org + built-ins) whose name matches the match's official broadcasters
+  const broadcastChannels = useMemo(() => {
+    if (!selectedMatch?.officialBroadcasters?.length) return [] as IPTVChannel[];
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const wanted = selectedMatch.officialBroadcasters.map(norm).filter((w) => w.length > 2);
+    return channels
+      .filter((ch) => {
+        const n = norm(ch.name);
+        return wanted.some((w) => n.includes(w) || (n.length > 3 && w.includes(n)));
+      })
+      .slice(0, 3);
+  }, [selectedMatch?.id, selectedMatch?.officialBroadcasters, channels]);
   const [customChannels, setCustomChannels] = useState<IPTVChannel[]>(() =>
     loadSavedCustomChannels()
   );
@@ -2490,6 +2505,13 @@ export default function App() {
                           <span className="px-3 py-1.5 rounded-xl bg-rose-500/10 shrink-0 inline-flex items-center">
                             <ArenaLoader inline label="Finding live streams..." />
                           </span>
+                        ) : liveMatchStreams.length === 0 && broadcastChannels.length === 0 ? (
+                          <span className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 shrink-0">
+                            No embeddable stream for this match — follow it live below
+                            {selectedMatch.officialBroadcasters?.length
+                              ? ` • Watch on ${selectedMatch.officialBroadcasters.join(', ')}`
+                              : ''}
+                          </span>
                         ) : liveMatchStreams.length > 0 ? (
                           liveMatchStreams.slice(0, 3).map((stream, idx) => (
                             <button
@@ -2516,6 +2538,17 @@ export default function App() {
                             </button>
                           ))
                         ) : null}
+
+                        {broadcastChannels.map((ch) => (
+                          <button
+                            key={ch.id}
+                            onClick={() => handlePlayIptvChannel(ch, false)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600/15 text-emerald-500 hover:bg-emerald-600/25 transition cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+                          >
+                            <Tv className="w-3.5 h-3.5" />
+                            {ch.name}
+                          </button>
+                        ))}
 
                         <a
                           href={`https://www.youtube.com/results?search_query=${encodeURIComponent(

@@ -2306,6 +2306,20 @@ export async function fetchLeagueYouTubeHighlights(
 }
 
 /**
+ * Returns true when a YouTube video can be embedded on third-party sites (oEmbed 200 vs 401/403).
+ * Network failures resolve to false so unverified streams are never shown.
+ */
+async function isYouTubeEmbeddable(videoId: string): Promise<boolean> {
+  try {
+    const target = encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`);
+    const res = await fetch(`/yt-proxy/oembed?url=${target}&format=json`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Discovers public live YouTube broadcasts for an active LIVE match (Score808-style instant stream lines)
  * using YouTube's Live filter (sp=EgJAAQ%3D%3D) and verifying the active LIVE badge + team relevance.
  */
@@ -2370,13 +2384,23 @@ export async function fetchLiveMatchYouTubeStreams(
           continue;
         }
 
-        const lowerTitle = rawTitle.toLowerCase();
-        const matchesTeam =
-          allTeamKeywords.length === 0 ||
-          allTeamKeywords.some((kw) => lowerTitle.includes(kw));
-        if (!matchesTeam) continue;
+        // Watch-alongs / reactions / commentary-only channels do not show the real match
+        if (
+          /watch\s*-?\s*along|reaction|reacts|commentary only|live commentary|play[\s-]*by[\s-]*play|stream\s*along|fan\s*cam|radio|podcast|preview|prediction/i.test(
+            rawTitle
+          )
+        ) {
+          continue;
+        }
 
+        const lowerTitle = rawTitle.toLowerCase();
+        const hasHome = homeKeywords.length === 0 || homeKeywords.some((kw) => lowerTitle.includes(kw));
+        const hasAway = awayKeywords.length === 0 || awayKeywords.some((kw) => lowerTitle.includes(kw));
+        if (!(hasHome && hasAway) || allTeamKeywords.length === 0) continue;
+
+        // Only keep streams the rights holder allows to be embedded (oEmbed returns 401 otherwise)
         seenIds.add(videoId);
+        if (!(await isYouTubeEmbeddable(videoId))) continue;
         results.push({
           id: `yt-live-${videoId}`,
           title: rawTitle,
