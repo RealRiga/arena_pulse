@@ -33,6 +33,7 @@ export interface LeagueCatalogItem {
   sport: Exclude<SportCategory, 'all'>;
   name: string;
   shortName: string;
+  region?: string;
 }
 
 export interface HighlightLeagueItem {
@@ -168,85 +169,7 @@ export const OFFICIAL_YOUTUBE_SPORTS_CHANNELS: OfficialYouTubeChannel[] = [
   },
 ];
 
-const ESPN_ENDPOINTS: EndpointConfig[] = [
-  // Football / Soccer (Top European & Global Leagues first)
-  {
-    id: 'eng.1',
-    sport: 'football',
-    leagueName: 'Premier League',
-    shortName: 'EPL',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
-  },
-  {
-    id: 'esp.1',
-    sport: 'football',
-    leagueName: 'LaLiga',
-    shortName: 'LaLiga',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard',
-  },
-  {
-    id: 'uefa.champions',
-    sport: 'football',
-    leagueName: 'UEFA Champions League',
-    shortName: 'UCL',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard',
-  },
-  {
-    id: 'uefa.europa',
-    sport: 'football',
-    leagueName: 'UEFA Europa League',
-    shortName: 'UEL',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard',
-  },
-  {
-    id: 'ita.1',
-    sport: 'football',
-    leagueName: 'Serie A',
-    shortName: 'Serie A',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard',
-  },
-  {
-    id: 'ger.1',
-    sport: 'football',
-    leagueName: 'Bundesliga',
-    shortName: 'Bundesliga',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard',
-  },
-  {
-    id: 'fra.1',
-    sport: 'football',
-    leagueName: 'Ligue 1',
-    shortName: 'Ligue 1',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard',
-  },
-  {
-    id: 'usa.1',
-    sport: 'football',
-    leagueName: 'MLS',
-    shortName: 'MLS',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard',
-  },
-  {
-    id: 'conmebol.libertadores',
-    sport: 'football',
-    leagueName: 'Copa Libertadores',
-    shortName: 'Libertadores',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/conmebol.libertadores/scoreboard',
-  },
-  {
-    id: 'mex.1',
-    sport: 'football',
-    leagueName: 'Liga MX',
-    shortName: 'Liga MX',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/mex.1/scoreboard',
-  },
-  {
-    id: 'bra.1',
-    sport: 'football',
-    leagueName: 'Brasileirão Série A',
-    shortName: 'Brasileirão',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/scoreboard',
-  },
+const NON_SOCCER_ENDPOINTS: EndpointConfig[] = [
   // Basketball
   {
     id: 'nba',
@@ -266,8 +189,29 @@ const ESPN_ENDPOINTS: EndpointConfig[] = [
     id: 'mens-college-basketball',
     sport: 'basketball',
     leagueName: 'NCAA Men’s Basketball',
-    shortName: 'NCAA',
+    shortName: 'NCAA M',
     url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard',
+  },
+  {
+    id: 'womens-college-basketball',
+    sport: 'basketball',
+    leagueName: 'NCAA Women’s Basketball',
+    shortName: 'NCAA W',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard',
+  },
+  {
+    id: 'nba-development',
+    sport: 'basketball',
+    leagueName: 'NBA G League',
+    shortName: 'G League',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba-development/scoreboard',
+  },
+  {
+    id: 'nbl',
+    sport: 'basketball',
+    leagueName: 'NBL Australia',
+    shortName: 'NBL',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nbl/scoreboard',
   },
   // Tennis
   {
@@ -292,22 +236,187 @@ const ESPN_ENDPOINTS: EndpointConfig[] = [
     shortName: 'Formula 1',
     url: 'https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard',
   },
+  {
+    id: 'irl',
+    sport: 'motorsport',
+    leagueName: 'IndyCar Series',
+    shortName: 'IndyCar',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/racing/irl/scoreboard',
+  },
+  {
+    id: 'nascar-premier',
+    sport: 'motorsport',
+    leagueName: 'NASCAR Cup Series',
+    shortName: 'NASCAR Cup',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/racing/nascar-premier/scoreboard',
+  },
+  {
+    id: 'nascar-secondary',
+    sport: 'motorsport',
+    leagueName: 'NASCAR Xfinity Series',
+    shortName: 'NASCAR Xfinity',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/racing/nascar-secondary/scoreboard',
+  },
+  {
+    id: 'nascar-truck',
+    sport: 'motorsport',
+    leagueName: 'NASCAR Craftsman Truck',
+    shortName: 'NASCAR Truck',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/racing/nascar-truck/scoreboard',
+  },
   // Combat
   {
     id: 'ufc',
     sport: 'combat',
     leagueName: 'UFC / MMA',
-    shortName: 'UFC / MMA',
+    shortName: 'UFC',
     url: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard',
+  },
+  {
+    id: 'pfl',
+    sport: 'combat',
+    leagueName: 'PFL MMA',
+    shortName: 'PFL',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/mma/pfl/scoreboard',
   },
 ];
 
-export const SPORT_LEAGUES: LeagueCatalogItem[] = ESPN_ENDPOINTS.map((ep) => ({
-  id: ep.id,
-  sport: ep.sport,
-  name: ep.leagueName,
-  shortName: ep.shortName,
-}));
+const SOCCER_LEAGUE_CATALOG: LeagueCatalogItem[] = [
+  // Top European & UEFA Competitions
+  { id: 'eng.1', sport: 'football', name: 'English Premier League', shortName: 'EPL', region: 'England' },
+  { id: 'esp.1', sport: 'football', name: 'Spanish LALIGA', shortName: 'LaLiga', region: 'Spain' },
+  { id: 'uefa.champions', sport: 'football', name: 'UEFA Champions League', shortName: 'UCL', region: 'Europe' },
+  { id: 'uefa.europa', sport: 'football', name: 'UEFA Europa League', shortName: 'UEL', region: 'Europe' },
+  { id: 'uefa.europa.conf', sport: 'football', name: 'UEFA Conference League', shortName: 'UECL', region: 'Europe' },
+  { id: 'ita.1', sport: 'football', name: 'Italian Serie A', shortName: 'Serie A', region: 'Italy' },
+  { id: 'ger.1', sport: 'football', name: 'German Bundesliga', shortName: 'Bundesliga', region: 'Germany' },
+  { id: 'fra.1', sport: 'football', name: 'French Ligue 1', shortName: 'Ligue 1', region: 'France' },
+  { id: 'ned.1', sport: 'football', name: 'Dutch Eredivisie', shortName: 'Eredivisie', region: 'Netherlands' },
+  { id: 'por.1', sport: 'football', name: 'Portuguese Primeira Liga', shortName: 'Primeira Liga', region: 'Portugal' },
+  { id: 'ksa.1', sport: 'football', name: 'Saudi Pro League', shortName: 'Saudi Pro', region: 'Saudi Arabia' },
+  { id: 'usa.1', sport: 'football', name: 'MLS', shortName: 'MLS', region: 'USA' },
+  { id: 'mex.1', sport: 'football', name: 'Mexican Liga BBVA MX', shortName: 'Liga MX', region: 'Mexico' },
+  { id: 'bra.1', sport: 'football', name: 'Brazilian Serie A', shortName: 'Brasileirão', region: 'Brazil' },
+  { id: 'arg.1', sport: 'football', name: 'Argentine Liga Profesional', shortName: 'Liga Arg', region: 'Argentina' },
+  { id: 'conmebol.libertadores', sport: 'football', name: 'CONMEBOL Libertadores', shortName: 'Libertadores', region: 'South America' },
+  { id: 'conmebol.sudamericana', sport: 'football', name: 'CONMEBOL Sudamericana', shortName: 'Sudamericana', region: 'South America' },
+
+  // England Domestic & Cups
+  { id: 'eng.2', sport: 'football', name: 'English League Championship', shortName: 'Championship', region: 'England' },
+  { id: 'eng.3', sport: 'football', name: 'English League One', shortName: 'League One', region: 'England' },
+  { id: 'eng.4', sport: 'football', name: 'English League Two', shortName: 'League Two', region: 'England' },
+  { id: 'eng.5', sport: 'football', name: 'English National League', shortName: 'National Lge', region: 'England' },
+  { id: 'eng.fa', sport: 'football', name: 'English FA Cup', shortName: 'FA Cup', region: 'England' },
+  { id: 'eng.league_cup', sport: 'football', name: 'English Carabao Cup', shortName: 'Carabao Cup', region: 'England' },
+  { id: 'eng.w.1', sport: 'football', name: 'English Women’s Super League', shortName: 'WSL', region: 'England' },
+
+  // Spain, Italy, Germany, France Domestic & Cups
+  { id: 'esp.2', sport: 'football', name: 'Spanish LALIGA 2', shortName: 'LaLiga 2', region: 'Spain' },
+  { id: 'esp.copa_del_rey', sport: 'football', name: 'Spanish Copa del Rey', shortName: 'Copa del Rey', region: 'Spain' },
+  { id: 'esp.w.1', sport: 'football', name: 'Spanish Liga F', shortName: 'Liga F', region: 'Spain' },
+  { id: 'ita.2', sport: 'football', name: 'Italian Serie B', shortName: 'Serie B', region: 'Italy' },
+  { id: 'ita.coppa_italia', sport: 'football', name: 'Italian Coppa Italia', shortName: 'Coppa Italia', region: 'Italy' },
+  { id: 'ita.w.1', sport: 'football', name: 'Italian Serie A Women', shortName: 'Serie A W', region: 'Italy' },
+  { id: 'ger.2', sport: 'football', name: 'German 2. Bundesliga', shortName: '2. Bundesliga', region: 'Germany' },
+  { id: 'ger.dfb_pokal', sport: 'football', name: 'German DFB-Pokal', shortName: 'DFB-Pokal', region: 'Germany' },
+  { id: 'ger.w.1', sport: 'football', name: 'German Frauen-Bundesliga', shortName: 'Frauen-BL', region: 'Germany' },
+  { id: 'fra.2', sport: 'football', name: 'French Ligue 2', shortName: 'Ligue 2', region: 'France' },
+  { id: 'fra.coupe_de_france', sport: 'football', name: 'Coupe de France', shortName: 'Coupe France', region: 'France' },
+  { id: 'fra.w.1', sport: 'football', name: 'French Première Ligue', shortName: 'D1 Arkema', region: 'France' },
+
+  // Rest of Europe
+  { id: 'sco.1', sport: 'football', name: 'Scottish Premiership', shortName: 'Scottish Prem', region: 'Scotland' },
+  { id: 'sco.2', sport: 'football', name: 'Scottish Championship', shortName: 'Scot Champ', region: 'Scotland' },
+  { id: 'sco.tennents', sport: 'football', name: 'Scottish Cup', shortName: 'Scottish Cup', region: 'Scotland' },
+  { id: 'tur.1', sport: 'football', name: 'Turkish Super Lig', shortName: 'Süper Lig', region: 'Turkey' },
+  { id: 'bel.1', sport: 'football', name: 'Belgian Pro League', shortName: 'Pro League', region: 'Belgium' },
+  { id: 'ned.2', sport: 'football', name: 'Dutch Keuken Kampioen Divisie', shortName: 'Eerste Div', region: 'Netherlands' },
+  { id: 'ned.cup', sport: 'football', name: 'KNVB Cup', shortName: 'KNVB Beker', region: 'Netherlands' },
+  { id: 'por.taca.portugal', sport: 'football', name: 'Taça de Portugal', shortName: 'Taça Portugal', region: 'Portugal' },
+  { id: 'gre.1', sport: 'football', name: 'Greek Super League', shortName: 'Super League', region: 'Greece' },
+  { id: 'aut.1', sport: 'football', name: 'Austrian Bundesliga', shortName: 'Austrian BL', region: 'Austria' },
+  { id: 'sui.1', sport: 'football', name: 'Swiss Super League', shortName: 'Swiss SL', region: 'Switzerland' },
+  { id: 'den.1', sport: 'football', name: 'Danish Superliga', shortName: 'Superliga', region: 'Denmark' },
+  { id: 'nor.1', sport: 'football', name: 'Norwegian Eliteserien', shortName: 'Eliteserien', region: 'Norway' },
+  { id: 'swe.1', sport: 'football', name: 'Swedish Allsvenskan', shortName: 'Allsvenskan', region: 'Sweden' },
+  { id: 'rus.1', sport: 'football', name: 'Russian Premier League', shortName: 'RPL', region: 'Russia' },
+  { id: 'pol.1', sport: 'football', name: 'Polish Ekstraklasa', shortName: 'Ekstraklasa', region: 'Poland' },
+  { id: 'cze.1', sport: 'football', name: 'Czech First League', shortName: 'Czech Liga', region: 'Czechia' },
+  { id: 'ukr.1', sport: 'football', name: 'Ukrainian Premier League', shortName: 'UPL', region: 'Ukraine' },
+  { id: 'cro.1', sport: 'football', name: 'Croatian HNL', shortName: 'HNL', region: 'Croatia' },
+  { id: 'rou.1', sport: 'football', name: 'Romanian Liga I', shortName: 'Liga I', region: 'Romania' },
+  { id: 'irl.1', sport: 'football', name: 'League of Ireland Premier', shortName: 'LOI Prem', region: 'Ireland' },
+  { id: 'nir.1', sport: 'football', name: 'Northern Ireland Premiership', shortName: 'NIFL Prem', region: 'N. Ireland' },
+  { id: 'wal.1', sport: 'football', name: 'Welsh Cymru Premier', shortName: 'Cymru Prem', region: 'Wales' },
+  { id: 'uefa.wchampions', sport: 'football', name: 'UEFA Women’s Champions League', shortName: 'UWCL', region: 'Europe' },
+  { id: 'uefa.nations', sport: 'football', name: 'UEFA Nations League', shortName: 'Nations League', region: 'Europe' },
+  { id: 'uefa.euro', sport: 'football', name: 'UEFA European Championship', shortName: 'UEFA Euro', region: 'Europe' },
+  { id: 'uefa.euroq', sport: 'football', name: 'UEFA Euro Qualifying', shortName: 'Euro Qual', region: 'Europe' },
+
+  // North, Central & South America
+  { id: 'usa.nwsl', sport: 'football', name: 'NWSL', shortName: 'NWSL', region: 'USA' },
+  { id: 'usa.usl.1', sport: 'football', name: 'USL Championship', shortName: 'USL Champ', region: 'USA' },
+  { id: 'usa.w.usl.1', sport: 'football', name: 'USL Super League', shortName: 'USL Super', region: 'USA' },
+  { id: 'usa.open', sport: 'football', name: 'US Open Cup', shortName: 'US Open Cup', region: 'USA' },
+  { id: 'can.1', sport: 'football', name: 'Canadian Premier League', shortName: 'CPL', region: 'Canada' },
+  { id: 'mex.2', sport: 'football', name: 'Mexican Liga de Expansión MX', shortName: 'Expansión MX', region: 'Mexico' },
+  { id: 'bra.2', sport: 'football', name: 'Brazilian Serie B', shortName: 'Serie B BRA', region: 'Brazil' },
+  { id: 'bra.copa_do_brasil', sport: 'football', name: 'Copa do Brasil', shortName: 'Copa Brasil', region: 'Brazil' },
+  { id: 'arg.2', sport: 'football', name: 'Argentine Nacional B', shortName: 'Primera Nac', region: 'Argentina' },
+  { id: 'arg.copa', sport: 'football', name: 'Copa Argentina', shortName: 'Copa Arg', region: 'Argentina' },
+  { id: 'col.1', sport: 'football', name: 'Colombian Primera A', shortName: 'Liga BetPlay', region: 'Colombia' },
+  { id: 'chi.1', sport: 'football', name: 'Chilean Primera División', shortName: 'Chile Primera', region: 'Chile' },
+  { id: 'uru.1', sport: 'football', name: 'Uruguayan Primera División', shortName: 'Uruguay PD', region: 'Uruguay' },
+  { id: 'per.1', sport: 'football', name: 'Peruvian Liga 1', shortName: 'Peru Liga 1', region: 'Peru' },
+  { id: 'par.1', sport: 'football', name: 'Paraguayan Primera División', shortName: 'Paraguay PD', region: 'Paraguay' },
+  { id: 'ecu.1', sport: 'football', name: 'LigaPro Ecuador', shortName: 'LigaPro ECU', region: 'Ecuador' },
+  { id: 'ven.1', sport: 'football', name: 'Venezuelan Primera División', shortName: 'FUTVE', region: 'Venezuela' },
+  { id: 'bol.1', sport: 'football', name: 'Bolivian Liga Profesional', shortName: 'Bolivia', region: 'Bolivia' },
+  { id: 'crc.1', sport: 'football', name: 'Costa Rican Primera División', shortName: 'Costa Rica', region: 'Costa Rica' },
+  { id: 'concacaf.champions', sport: 'football', name: 'Concacaf Champions Cup', shortName: 'CCC', region: 'CONCACAF' },
+  { id: 'concacaf.nations.league', sport: 'football', name: 'Concacaf Nations League', shortName: 'CNL', region: 'CONCACAF' },
+  { id: 'concacaf.gold', sport: 'football', name: 'Concacaf Gold Cup', shortName: 'Gold Cup', region: 'CONCACAF' },
+  { id: 'concacaf.womens.championship', sport: 'football', name: 'Concacaf W Championship', shortName: 'Concacaf W', region: 'CONCACAF' },
+  { id: 'conmebol.america', sport: 'football', name: 'CONMEBOL Copa América', shortName: 'Copa América', region: 'CONMEBOL' },
+
+  // Africa, Asia, Middle East, Oceania & FIFA
+  { id: 'caf.champions', sport: 'football', name: 'CAF Champions League', shortName: 'CAF CL', region: 'Africa' },
+  { id: 'caf.confed', sport: 'football', name: 'CAF Confederation Cup', shortName: 'CAF Confed', region: 'Africa' },
+  { id: 'caf.nations', sport: 'football', name: 'Africa Cup of Nations', shortName: 'AFCON', region: 'Africa' },
+  { id: 'rsa.1', sport: 'football', name: 'South African Premiership', shortName: 'PSL RSA', region: 'South Africa' },
+  { id: 'egy.1', sport: 'football', name: 'Egyptian Premier League', shortName: 'Egypt PL', region: 'Egypt' },
+  { id: 'nga.1', sport: 'football', name: 'Nigerian NPFL', shortName: 'NPFL', region: 'Nigeria' },
+  { id: 'afc.champions', sport: 'football', name: 'AFC Champions League Elite', shortName: 'AFC CL', region: 'Asia' },
+  { id: 'afc.cup', sport: 'football', name: 'AFC Champions League Two', shortName: 'AFC CL2', region: 'Asia' },
+  { id: 'jpn.1', sport: 'football', name: 'Japanese J1 League', shortName: 'J1 League', region: 'Japan' },
+  { id: 'kor.1', sport: 'football', name: 'South Korean K League 1', shortName: 'K League 1', region: 'Korea' },
+  { id: 'chn.1', sport: 'football', name: 'Chinese Super League', shortName: 'CSL', region: 'China' },
+  { id: 'ind.1', sport: 'football', name: 'Indian Super League', shortName: 'ISL India', region: 'India' },
+  { id: 'idn.1', sport: 'football', name: 'Indonesian Liga 1', shortName: 'Liga 1 IDN', region: 'Indonesia' },
+  { id: 'tha.1', sport: 'football', name: 'Thai League 1', shortName: 'Thai Lge 1', region: 'Thailand' },
+  { id: 'mys.1', sport: 'football', name: 'Malaysian Super League', shortName: 'Malaysia SL', region: 'Malaysia' },
+  { id: 'sgp.1', sport: 'football', name: 'Singapore Premier League', shortName: 'SPL', region: 'Singapore' },
+  { id: 'aus.1', sport: 'football', name: 'Australian A-League Men', shortName: 'A-League', region: 'Australia' },
+  { id: 'aus.w.1', sport: 'football', name: 'Australian A-League Women', shortName: 'A-League W', region: 'Australia' },
+  { id: 'fifa.world', sport: 'football', name: 'FIFA World Cup', shortName: 'World Cup', region: 'FIFA' },
+  { id: 'fifa.wwc', sport: 'football', name: 'FIFA Women’s World Cup', shortName: 'Women’s WC', region: 'FIFA' },
+  { id: 'fifa.world.u20', sport: 'football', name: 'FIFA U-20 World Cup', shortName: 'U-20 WC', region: 'FIFA' },
+  { id: 'fifa.world.u17', sport: 'football', name: 'FIFA Under-17 World Cup', shortName: 'U-17 WC', region: 'FIFA' },
+  { id: 'fifa.friendly', sport: 'football', name: 'International Friendly', shortName: 'Int’l Friendly', region: 'FIFA' },
+  { id: 'fifa.friendly.w', sport: 'football', name: 'Women’s International Friendly', shortName: 'W Friendly', region: 'FIFA' },
+  { id: 'club.friendly', sport: 'football', name: 'Club Friendly', shortName: 'Club Friendly', region: 'Global' },
+];
+
+export const SPORT_LEAGUES: LeagueCatalogItem[] = [
+  ...SOCCER_LEAGUE_CATALOG,
+  ...NON_SOCCER_ENDPOINTS.map((ep) => ({
+    id: ep.id,
+    sport: ep.sport,
+    name: ep.leagueName,
+    shortName: ep.shortName,
+    region: ep.sport === 'basketball' || ep.sport === 'motorsport' ? 'Global / US' : 'Global',
+  })),
+];
 
 export const HIGHLIGHT_LEAGUES: HighlightLeagueItem[] = [
   {
@@ -963,31 +1072,57 @@ export function toInputDateValue(date: Date): string {
 }
 
 async function fetchRawEspnDate(espnDate: string): Promise<LiveMatch[]> {
-  const results = await Promise.allSettled(
-    ESPN_ENDPOINTS.map(async (ep) => {
-      const url = `${ep.url}?dates=${espnDate}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const leagueTitle = data.leagues?.[0]?.name || ep.leagueName;
-      const summaryBaseUrl = ep.url.replace('/scoreboard', '/summary');
-      const events: any[] = data.events || [];
-      const parsedMatches: LiveMatch[] = [];
-      for (const ev of events) {
-        parsedMatches.push(
+  const soccerTask = (async (): Promise<LiveMatch[]> => {
+    const res = await fetch(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/scorepanel?dates=${espnDate}`
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const list: LiveMatch[] = [];
+    for (const block of data.scores || []) {
+      const lg = block.leagues?.[0];
+      const slug: string = lg?.slug || 'all';
+      const leagueTitle: string = lg?.name || 'Football';
+      const summaryBaseUrl = `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary`;
+      for (const ev of block.events || []) {
+        list.push(
           ...extractMatchesFromEspnEvent(
             ev,
-            ep.sport,
+            'football',
             leagueTitle,
             summaryBaseUrl,
-            ep.id
+            slug
           )
         );
       }
-      return parsedMatches;
-    })
-  );
+    }
+    return list;
+  })();
 
+  const nonSoccerTasks = NON_SOCCER_ENDPOINTS.map(async (ep) => {
+    const url = `${ep.url}?dates=${espnDate}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const leagueTitle = data.leagues?.[0]?.name || ep.leagueName;
+    const summaryBaseUrl = ep.url.replace('/scoreboard', '/summary');
+    const events: any[] = data.events || [];
+    const parsedMatches: LiveMatch[] = [];
+    for (const ev of events) {
+      parsedMatches.push(
+        ...extractMatchesFromEspnEvent(
+          ev,
+          ep.sport,
+          leagueTitle,
+          summaryBaseUrl,
+          ep.id
+        )
+      );
+    }
+    return parsedMatches;
+  });
+
+  const results = await Promise.allSettled([soccerTask, ...nonSoccerTasks]);
   const list: LiveMatch[] = [];
   for (const r of results) {
     if (r.status === 'fulfilled') {
@@ -1083,27 +1218,54 @@ export async function fetchAllLiveMatches(dateParam?: string): Promise<{
 }
 
 /**
- * Fetches recent results & upcoming fixtures for a specific league across a +/- 3-day window + default matchweek,
- * so selecting EPL, LaLiga, NBA, etc. always shows its fixtures even when today has 0 matches.
+ * Fetches recent results & upcoming fixtures for ANY league worldwide across a +/- 3-day window + default matchweek,
+ * so selecting EPL, LaLiga, Saudi Pro League, Eredivisie, Brasileirão, NBA, IndyCar, etc. always shows its fixtures.
  */
-export async function fetchMatchesForLeague(leagueIdOrName: string): Promise<LiveMatch[]> {
-  const lower = leagueIdOrName.toLowerCase();
-  const ep = ESPN_ENDPOINTS.find(
+export async function fetchMatchesForLeague(
+  leagueIdOrName: string
+): Promise<LiveMatch[]> {
+  const raw = leagueIdOrName.trim();
+  if (!raw || raw === 'all') return [];
+  const lower = raw.toLowerCase();
+
+  let epId = raw;
+  let sport: Exclude<SportCategory, 'all'> = 'football';
+  let fallbackLeagueName = raw;
+  let baseScoreboardUrl = '';
+
+  const nonSoccer = NON_SOCCER_ENDPOINTS.find(
     (item) =>
       item.id.toLowerCase() === lower ||
       item.leagueName.toLowerCase() === lower ||
       item.shortName.toLowerCase() === lower
   );
-  if (!ep) return [];
 
-  const now = new Date();
-  const urls = [ep.url];
-  for (let offset = -3; offset <= 3; offset++) {
-    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-    urls.push(`${ep.url}?dates=${formatEspnDate(dt)}`);
+  if (nonSoccer) {
+    epId = nonSoccer.id;
+    sport = nonSoccer.sport;
+    fallbackLeagueName = nonSoccer.leagueName;
+    baseScoreboardUrl = nonSoccer.url;
+  } else {
+    const soccerCatalog = SOCCER_LEAGUE_CATALOG.find(
+      (item) =>
+        item.id.toLowerCase() === lower ||
+        item.name.toLowerCase() === lower ||
+        item.shortName.toLowerCase() === lower
+    );
+    epId = soccerCatalog ? soccerCatalog.id : raw;
+    sport = 'football';
+    fallbackLeagueName = soccerCatalog ? soccerCatalog.name : raw;
+    baseScoreboardUrl = `https://site.api.espn.com/apis/site/v2/sports/soccer/${epId}/scoreboard`;
   }
 
-  const summaryBaseUrl = ep.url.replace('/scoreboard', '/summary');
+  const now = new Date();
+  const urls = [baseScoreboardUrl];
+  for (let offset = -3; offset <= 3; offset++) {
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    urls.push(`${baseScoreboardUrl}?dates=${formatEspnDate(dt)}`);
+  }
+
+  const summaryBaseUrl = baseScoreboardUrl.replace('/scoreboard', '/summary');
   const responses = await Promise.allSettled(
     urls.map(async (url) => {
       const res = await fetch(url);
@@ -1118,14 +1280,14 @@ export async function fetchMatchesForLeague(leagueIdOrName: string): Promise<Liv
   for (const r of responses) {
     if (r.status !== 'fulfilled') continue;
     const data = r.value;
-    const leagueTitle = data.leagues?.[0]?.name || ep.leagueName;
+    const leagueTitle = data.leagues?.[0]?.name || fallbackLeagueName;
     for (const ev of data.events || []) {
       for (const parsed of extractMatchesFromEspnEvent(
         ev,
-        ep.sport,
+        sport,
         leagueTitle,
         summaryBaseUrl,
-        ep.id
+        epId
       )) {
         if (seenIds.has(parsed.id)) continue;
         seenIds.add(parsed.id);
@@ -2141,6 +2303,100 @@ export async function fetchLeagueYouTubeHighlights(
     undefined,
     12
   );
+}
+
+/**
+ * Discovers public live YouTube broadcasts for an active LIVE match (Score808-style instant stream lines)
+ * using YouTube's Live filter (sp=EgJAAQ%3D%3D) and verifying the active LIVE badge + team relevance.
+ */
+export async function fetchLiveMatchYouTubeStreams(
+  match: LiveMatch
+): Promise<VideoHighlight[]> {
+  const queries = [
+    `${match.homeTeam.name} vs ${match.awayTeam.name} live`,
+    `${match.homeTeam.name} ${match.awayTeam.name} live stream`,
+  ];
+
+  const homeKeywords = match.homeTeam.name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !['club', 'real', 'city', 'united', 'sporting', 'athletic', 'atletico'].includes(w));
+  const awayKeywords = match.awayTeam.name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !['club', 'real', 'city', 'united', 'sporting', 'athletic', 'atletico'].includes(w));
+  const allTeamKeywords = Array.from(new Set([...homeKeywords, ...awayKeywords]));
+
+  const results: VideoHighlight[] = [];
+  const seenIds = new Set<string>();
+
+  for (const query of queries) {
+    if (results.length >= 5) break;
+    try {
+      const encoded = encodeURIComponent(query);
+      const url = `/yt-proxy/results?search_query=${encoded}&sp=EgJAAQ%253D%253D`;
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const html = await res.text();
+      if (!html.includes('videoRenderer')) continue;
+
+      const chunks = html.split('{"videoRenderer":{"videoId":"');
+      for (let i = 1; i < chunks.length; i++) {
+        const chunk = chunks[i].slice(0, 6000);
+        const videoIdMatch = chunk.match(/^([a-zA-Z0-9_-]{11})"/);
+        if (!videoIdMatch) continue;
+        const videoId = videoIdMatch[1];
+        if (seenIds.has(videoId)) continue;
+
+        const isLiveNow =
+          chunk.includes('BADGE_STYLE_TYPE_LIVE_NOW') ||
+          /"text"\s*:\s*"LIVE"/.test(chunk);
+        if (!isLiveNow) continue;
+
+        if (chunk.includes('reelWatchEndpoint') || chunk.includes('/shorts/')) {
+          continue;
+        }
+
+        const titleMatch = chunk.match(/"title":\{"runs":\[\{"text":"([^"]+)"/);
+        const rawTitle = titleMatch ? decodeYouTubeText(titleMatch[1]) : '';
+        if (!rawTitle) continue;
+
+        // Filter out video game simulations and clickbait non-live content
+        if (
+          /efootball|pes\s*2[0-9]|simulation|ea\s*fc|fc\s*2[4-7]|fifa\s*2[0-9]|dream\s*league|\bdls\b|#shorts?\b/i.test(
+            rawTitle
+          )
+        ) {
+          continue;
+        }
+
+        const lowerTitle = rawTitle.toLowerCase();
+        const matchesTeam =
+          allTeamKeywords.length === 0 ||
+          allTeamKeywords.some((kw) => lowerTitle.includes(kw));
+        if (!matchesTeam) continue;
+
+        seenIds.add(videoId);
+        results.push({
+          id: `yt-live-${videoId}`,
+          title: rawTitle,
+          description: `${match.homeTeam.name} vs ${match.awayTeam.name} • Live Public Stream`,
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+          videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          displayDuration: '● LIVE',
+          sport: match.sport,
+          league: match.league,
+          matchTitle: `${match.homeTeam.name} vs ${match.awayTeam.name}`,
+        });
+
+        if (results.length >= 5) break;
+      }
+    } catch {
+      // ignore network failure
+    }
+  }
+
+  return results;
 }
 
 /**

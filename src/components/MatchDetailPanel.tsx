@@ -626,7 +626,6 @@ export function MatchDetailPanel({
   >('all');
   const [showInlinePitch, setShowInlinePitch] = useState(false);
   const [activeClip, setActiveClip] = useState<VideoHighlight | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -640,46 +639,6 @@ export function MatchDetailPanel({
       scrollBodyRef.current.scrollTop = 0;
     }
   }, [match.id, activeTab]);
-
-  // Isolate wheel scrolling inside the desktop sticky card so scrolling on it never shifts the left list
-  useEffect(() => {
-    const panel = panelRef.current;
-    if (!panel) return;
-
-    const handleWheel = (e: WheelEvent) => {
-      if (window.innerWidth < 1024) return;
-      if (e.deltaY === 0 && e.deltaX === 0) return;
-
-      const body = scrollBodyRef.current;
-      let node = e.target as HTMLElement | null;
-      let canScrollInDeltaDir = false;
-
-      while (node && node !== panel.parentElement) {
-        if (node.scrollHeight > node.clientHeight + 1) {
-          const overflowY = window.getComputedStyle(node).overflowY;
-          if (overflowY === 'auto' || overflowY === 'scroll') {
-            const atTop = node.scrollTop <= 0;
-            const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
-            if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atBottom)) {
-              canScrollInDeltaDir = true;
-              break;
-            }
-          }
-        }
-        node = node.parentElement;
-      }
-
-      if (!canScrollInDeltaDir) {
-        e.preventDefault();
-        if (body && body.scrollHeight > body.clientHeight + 1 && !(body.contains(e.target as Node))) {
-          body.scrollTop += e.deltaY;
-        }
-      }
-    };
-
-    panel.addEventListener('wheel', handleWheel, { passive: false });
-    return () => panel.removeEventListener('wheel', handleWheel);
-  }, []);
 
   const activeKeyEvents = useMemo(() => {
     if (summary?.keyEvents && summary.keyEvents.length > 0) {
@@ -707,8 +666,7 @@ export function MatchDetailPanel({
 
   return (
     <div
-      ref={panelRef}
-      className="rounded-2xl bg-slate-900/90 p-5 flex flex-col gap-4 lg:max-h-[calc(100vh-8rem)] overflow-hidden overscroll-contain"
+      className="rounded-2xl bg-slate-900/90 p-4 sm:p-5 flex flex-col gap-3.5 lg:h-[calc(100vh-7.5rem)] lg:overflow-hidden"
     >
       {/* Header Banner */}
       <div className="space-y-3 shrink-0">
@@ -862,7 +820,7 @@ export function MatchDetailPanel({
       {/* Sub-Tab Content */}
       <div
         ref={scrollBodyRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 space-y-4"
+        className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain pr-1 space-y-4"
       >
         {activeTab === 'events' && (
           <StandardMatchTimeline

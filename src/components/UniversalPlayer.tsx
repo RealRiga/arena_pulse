@@ -25,6 +25,7 @@ export interface ActiveStreamSlot {
   url: string;
   type?: StreamPlatformType;
   externalUrl?: string;
+  fallbackUrls?: string[];
 }
 
 interface UniversalPlayerProps {
@@ -49,9 +50,13 @@ export function detectStreamType(url: string, explicitType?: StreamPlatformType)
       : null);
 
   if (ytMatch && ytMatch[1]) {
+    const originParam =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `&origin=${encodeURIComponent(window.location.origin)}`
+        : '';
     return {
       resolvedType: 'youtube',
-      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0&fs=1&modestbranding=1`,
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0&fs=1&modestbranding=1&enablejsapi=1${originParam}`,
     };
   }
 
@@ -111,6 +116,7 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
   isMultiView = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
@@ -121,6 +127,7 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
   const [currentQuality, setCurrentQuality] = useState<number>(-1);
   const [retryCount, setRetryCount] = useState(0);
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
+  const [fallbackIndex, setFallbackIndex] = useState(0);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
   const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
@@ -144,10 +151,62 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
 
   useEffect(() => {
     setFallbackUrl(null);
+    setFallbackIndex(0);
   }, [slot.url]);
 
-  const activeUrl = fallbackUrl || slot.url;
+  const activeUrl =
+    fallbackUrl ||
+    (fallbackIndex > 0 && slot.fallbackUrls?.[fallbackIndex - 1]) ||
+    slot.url;
   const { resolvedType, embedUrl } = detectStreamType(activeUrl, slot.type);
+
+  // Detect YouTube embed restrictions (100/101/150/153) via YouTube IFrame API postMessage
+  useEffect(() => {
+    if (resolvedType !== 'youtube') return;
+
+    const handleYouTubeMessage = (event: MessageEvent) => {
+      if (
+        typeof event.origin === 'string' &&
+        !event.origin.includes('youtube.com') &&
+        !event.origin.includes('youtube-nocookie.com')
+      ) {
+        return;
+      }
+
+      try {
+        const payload =
+          typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!payload || typeof payload !== 'object') return;
+
+        const restrictedCodes = new Set([100, 101, 150, 153]);
+        const errCode =
+          payload.event === 'onError'
+            ? Number(payload.info)
+            : payload.event === 'infoDelivery' &&
+              payload.info?.playerState === -1
+            ? Number(
+                payload.info?.videoData?.errorCode ?? payload.info?.errorCode
+              )
+            : NaN;
+
+        if (restrictedCodes.has(errCode)) {
+          if (slot.fallbackUrls && fallbackIndex < slot.fallbackUrls.length) {
+            setFallbackIndex((prev) => prev + 1);
+            return;
+          }
+          setErrorMsg(
+            'The broadcast rights holder (e.g. AFC, UEFA, Premier League) has disabled external website embeds for this video. Watch it directly on YouTube using the button below.'
+          );
+          setIsLoading(false);
+        }
+      } catch {
+        // ignore non-JSON postMessages
+      }
+    };
+
+    window.addEventListener('message', handleYouTubeMessage);
+    return () => window.removeEventListener('message', handleYouTubeMessage);
+  }, [resolvedType, slot.fallbackUrls, fallbackIndex]);
 
   useEffect(() => {
     setIsLoading(true);
@@ -457,13 +516,15 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
                 Retry Connection
               </button>
               <a
-                href={slot.externalUrl || slot.url}
+                href={activeUrl || slot.externalUrl || slot.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                Launch Direct Stream / External Player
+                {resolvedType === 'youtube'
+                  ? 'Watch Directly on YouTube'
+                  : 'Launch Direct Stream / External Player'}
               </a>
             </div>
           </div>
@@ -479,10 +540,24 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
           />
         ) : (
           <iframe
+            ref={iframeRef}
             key={`${embedUrl}-${retryCount}`}
             src={embedUrl}
             title={slot.title}
             className="w-full h-full border-0"
+            referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={() => {
+              if (resolvedType === 'youtube') {
+                try {
+                  iframeRef.current?.contentWindow?.postMessage(
+                    JSON.stringify({ event: 'listening' }),
+                    '*'
+                  );
+                } catch {
+                  // ignore cross-origin postMessage failure
+                }
+              }
+            }}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
           />

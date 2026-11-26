@@ -30,8 +30,6 @@ export const FREE_SPORTS_PLATFORMS: FreePlatformEntry[] = [
     region: 'Global / YouTube Live',
     description: 'Official free YouTube broadcasts including UEFA, Bundesliga, Ligue 1, FIBA Basketball World Cup, Women’s Champions League, and CazeTV live streams.',
     url: 'https://www.youtube.com/results?search_query=live+football+match+official&sp=EgJAAQ%253D%253D',
-    streamUrl: 'https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=1',
-    streamType: 'youtube',
     badge: 'YouTube Live',
     color: 'from-red-600 to-rose-500',
     features: ['1080p60 Streams', 'Multi-angle & Live Chat', 'Zero Delay Embed'],
@@ -168,24 +166,6 @@ export const BUILTIN_FREE_IPTV_CHANNELS: IPTVChannel[] = [
     url: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master_3360.m3u8',
   },
   {
-    id: 'olympic-channel-hls',
-    name: 'elliot / Test Multi-Bitrate Sports HLS',
-    group: 'Multi-Sport Demo',
-    country: 'Global',
-    sport: 'all',
-    language: 'EN',
-    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-  },
-  {
-    id: 'cazetv-live-embed',
-    name: 'YouTube Live Sports Showcase (24/7)',
-    group: 'YouTube Live',
-    country: 'Global',
-    sport: 'football',
-    language: 'EN',
-    url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
-  },
-  {
     id: 'kings-league-twitch',
     name: 'Kings League Official (Twitch)',
     group: '7v7 Football Live',
@@ -239,116 +219,14 @@ export function buildMatchStreams(
   sport: string
 ): StreamSource[] {
   const matchTitle = `${homeName} vs ${awayName}`;
-  const query = encodeURIComponent(`${homeName} vs ${awayName} ${league} live highlights`);
+  const liveQuery = encodeURIComponent(`${homeName} vs ${awayName} ${league} live`);
   const streams: StreamSource[] = [];
 
-  if (sport === 'football') {
-    streams.push(
-      {
-        id: 'yt-search-live',
-        label: `Search "${matchTitle}" Live Watch-Along & Official Clips (YouTube)`,
-        platform: 'YouTube Live',
-        type: 'external',
-        url: `https://www.youtube.com/results?search_query=${query}`,
-        externalUrl: `https://www.youtube.com/results?search_query=${query}`,
-        quality: '1080p HD',
-        language: 'Multi',
-        isFreeOfficial: true,
-        badge: 'Match Search',
-      },
-      {
-        id: 'bein-xtra-hls',
-        label: 'beIN SPORTS XTRA 24/7 Live Football TV (.m3u8)',
-        platform: 'beIN SPORTS XTRA HLS',
-        type: 'hls',
-        url: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
-        quality: '1080p HD',
-        language: 'ES',
-        isFreeOfficial: true,
-        badge: '24/7 Football TV',
-        isLinearChannel: true,
-      },
-      {
-        id: 'africa24-football-hls',
-        label: 'Africa 24 Sport 24/7 Channel (.m3u8)',
-        platform: 'Built-in HLS Player',
-        type: 'hls',
-        url: 'https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8',
-        quality: '1080p HD',
-        language: 'FR',
-        isFreeOfficial: true,
-        badge: '24/7 Sports TV',
-        isLinearChannel: true,
-      },
-      {
-        id: 'twitch-kings',
-        label: 'Kings League 7v7 Football Live (Twitch)',
-        platform: 'Twitch Embed',
-        type: 'twitch',
-        url: 'kingsleague',
-        quality: '1080p60',
-        language: 'Global',
-        isFreeOfficial: true,
-        badge: 'Twitch Live',
-        isLinearChannel: true,
-      },
-      {
-        id: 'fifaplus-ext',
-        label: 'FIFA+ Official Free Live Match Hub',
-        platform: 'FIFA+',
-        type: 'external',
-        url: 'https://www.plus.fifa.com/en/content/live',
-        externalUrl: 'https://www.plus.fifa.com/en/content/live',
-        quality: '1080p',
-        language: 'Multi',
-        isFreeOfficial: true,
-        badge: 'FIFA+ Free',
-      }
-    );
-  } else if (sport === 'basketball') {
-    streams.push(
-      {
-        id: 'yt-fiba-live',
-        label: `Search "${matchTitle}" Live & Highlights (YouTube)`,
-        platform: 'YouTube Live',
-        type: 'external',
-        url: `https://www.youtube.com/results?search_query=${query}`,
-        externalUrl: `https://www.youtube.com/results?search_query=${query}`,
-        quality: '1080p',
-        language: 'EN',
-        isFreeOfficial: true,
-        badge: 'Match Search',
-      },
-      {
-        id: 'accdn-bball-hls',
-        label: 'ACC Digital Network 24/7 Basketball & Sports (.m3u8)',
-        platform: 'Built-in HLS Player',
-        type: 'hls',
-        url: 'https://raycom-accdn-firetv.amagi.tv/playlist.m3u8',
-        quality: '1080p HD',
-        language: 'EN',
-        isFreeOfficial: true,
-        badge: '24/7 Sports TV',
-        isLinearChannel: true,
-      },
-      {
-        id: 'twitch-nba',
-        label: 'NBA Official Twitch Channel',
-        platform: 'Twitch Embed',
-        type: 'twitch',
-        url: 'nba',
-        quality: '1080p60',
-        language: 'EN',
-        isFreeOfficial: true,
-        badge: 'Twitch Live',
-        isLinearChannel: true,
-      }
-    );
-  } else if (sport === 'esports') {
+  if (sport === 'esports') {
     streams.push(
       {
         id: 'twitch-esports-main',
-        label: 'Official Tournament Stream A (Twitch)',
+        label: 'Official Tournament Stream (Twitch)',
         platform: 'Twitch Embed',
         type: 'twitch',
         url: homeName.toLowerCase().includes('cs') || league.toLowerCase().includes('cs')
@@ -363,44 +241,46 @@ export function buildMatchStreams(
       },
       {
         id: 'yt-esports-live',
-        label: 'YouTube Gaming Live Mirror',
+        label: `Find "${matchTitle}" Live on YouTube`,
         platform: 'YouTube Live',
         type: 'external',
-        url: `https://www.youtube.com/results?search_query=${query}`,
-        externalUrl: `https://www.youtube.com/results?search_query=${query}`,
+        url: `https://www.youtube.com/results?search_query=${liveQuery}&sp=EgJAAQ%253D%253D`,
+        externalUrl: `https://www.youtube.com/results?search_query=${liveQuery}&sp=EgJAAQ%253D%253D`,
         quality: '1440p60',
         language: 'EN',
         isFreeOfficial: true,
-        badge: 'YouTube 60fps',
+        badge: 'YouTube Live',
       }
     );
-  } else {
-    streams.push(
-      {
-        id: 'yt-generic-live',
-        label: `Search "${matchTitle}" Live & Highlights (YouTube)`,
-        platform: 'YouTube Live',
-        type: 'external',
-        url: `https://www.youtube.com/results?search_query=${query}`,
-        externalUrl: `https://www.youtube.com/results?search_query=${query}`,
-        quality: 'HD',
-        language: 'Multi',
-        isFreeOfficial: true,
-        badge: 'Match Search',
-      },
-      {
-        id: 'rb-hls-main',
-        label: 'Red Bull TV 24/7 Live Sports Channel (.m3u8)',
-        platform: 'Built-in HLS Player',
-        type: 'hls',
-        url: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
-        quality: '1080p HD',
-        language: 'EN',
-        isFreeOfficial: true,
-        badge: '24/7 Sports TV',
-        isLinearChannel: true,
-      }
-    );
+    return streams;
+  }
+
+  streams.push({
+    id: 'yt-search-live',
+    label: `Search "${matchTitle}" Live on YouTube`,
+    platform: 'YouTube Live',
+    type: 'external',
+    url: `https://www.youtube.com/results?search_query=${liveQuery}&sp=EgJAAQ%253D%253D`,
+    externalUrl: `https://www.youtube.com/results?search_query=${liveQuery}&sp=EgJAAQ%253D%253D`,
+    quality: '1080p HD',
+    language: 'Multi',
+    isFreeOfficial: true,
+    badge: 'Live Search',
+  });
+
+  if (sport === 'football') {
+    streams.push({
+      id: 'fifaplus-ext',
+      label: 'FIFA+ Official Free Live Match Hub',
+      platform: 'FIFA+',
+      type: 'external',
+      url: 'https://www.plus.fifa.com/en/content/live',
+      externalUrl: 'https://www.plus.fifa.com/en/content/live',
+      quality: '1080p',
+      language: 'Multi',
+      isFreeOfficial: true,
+      badge: 'FIFA+ Free',
+    });
   }
 
   return streams;
