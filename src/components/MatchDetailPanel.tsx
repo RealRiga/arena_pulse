@@ -76,7 +76,7 @@ function renderEventBadgeContent(
         }`}
       >
         <span className="shrink-0">{icon}</span>
-        <span className="break-words">{ev.playerName || ev.typeText}</span>
+        <span className="wrap-break-words">{ev.playerName || ev.typeText}</span>
       </div>
       {ev.isScoring && ev.assistName && (
         <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold text-[10px]">
@@ -181,7 +181,7 @@ export function StandardMatchTimeline({
                           {isHome && renderEventBadgeContent(ev, match.sport, true)}
                         </div>
 
-                        <span className="px-2 py-0.5 rounded-full bg-slate-800 font-mono text-[11px] font-extrabold text-emerald-400 shrink-0 text-center min-w-[42px]">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-800 font-mono text-[11px] font-extrabold text-emerald-400 shrink-0 text-center min-w-10.5">
                           {ev.clock || '•'}
                         </span>
 

@@ -1641,7 +1641,7 @@ export default function App() {
                                   </div>
                                 </div>
 
-                                <div className="flex-1 min-w-[200px] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="flex-1 min-w-50 grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <div className="flex items-center justify-between bg-slate-900/90 px-3 py-2 rounded-xl">
                                     <div className="flex items-center gap-2 truncate">
                                       {m.homeTeam.logo ? (
@@ -2410,7 +2410,7 @@ export default function App() {
                                         ) : null}
                                       </div>
 
-                                      <div className="space-y-1 max-h-[420px] overflow-y-auto pr-1">
+                                      <div className="space-y-1 max-h-105 overflow-y-auto pr-1">
                                         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                           {roster.isProbableSquad
                                             ? `Active Squad (${roster.starters.length})`
@@ -2464,7 +2464,7 @@ export default function App() {
                                       </div>
 
                                       {roster.subs.length > 0 && (
-                                        <div className="space-y-1 pt-2 max-h-[340px] overflow-y-auto pr-1">
+                                        <div className="space-y-1 pt-2 max-h-85 overflow-y-auto pr-1">
                                           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                             {selectedMatch.sport === 'basketball'
                                               ? `Bench & Boxscore (${roster.subs.length})`
@@ -2753,7 +2753,7 @@ export default function App() {
                           value={quickCustomUrl}
                           onChange={(e) => setQuickCustomUrl(e.target.value)}
                           placeholder="Paste custom .m3u8, YouTube Live, Twitch, or Embed link..."
-                          className="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl bg-slate-950 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                          className="flex-1 min-w-55 px-3.5 py-2.5 rounded-xl bg-slate-950 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
                         />
                         <button
                           type="submit"
@@ -2770,7 +2770,7 @@ export default function App() {
 
             {/* Right Column: Score808 Live Match List Sidebar (4 cols) */}
             <div className="lg:col-span-4">
-              <div className="rounded-2xl bg-slate-900/90 overflow-hidden flex flex-col max-h-[760px]">
+              <div className="rounded-2xl bg-slate-900/90 overflow-hidden flex flex-col max-h-190">
                 <div className="p-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Flame className="w-4 h-4 text-rose-500" />
@@ -2847,7 +2847,7 @@ export default function App() {
                           }`}
                         >
                           <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2">
-                            <span className="font-bold truncate max-w-[190px]">
+                            <span className="font-bold truncate max-w-47.5">
                               {match.league}
                             </span>
                             <span
