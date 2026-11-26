@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapPin, Play, Sparkles, TrendingUp } from 'lucide-react';
+import { ArrowLeft, MapPin, Play, Sparkles, TrendingUp, Zap } from 'lucide-react';
 import {
   LiveMatch,
   MatchKeyEvent,
@@ -7,9 +7,17 @@ import {
   VideoHighlight,
 } from '../types';
 import { ArenaLoader } from './ArenaLoader';
+import { LivePitchTracker } from './LivePitchTracker';
 import { MatchLiveChat } from './MatchLiveChat';
+import { ActiveStreamSlot, UniversalPlayer } from './UniversalPlayer';
 
-export type ScoreDetailTab = 'events' | 'stats' | 'lineups' | 'predict' | 'chat';
+export type ScoreDetailTab =
+  | 'events'
+  | 'stats'
+  | 'lineups'
+  | 'predict'
+  | 'clips'
+  | 'chat';
 
 interface StandardMatchTimelineProps {
   match: LiveMatch;
@@ -181,7 +189,8 @@ export function StandardMatchTimeline({
                           {isHome && renderEventBadgeContent(ev, match.sport, true)}
                         </div>
 
-                        <span className="px-2 py-0.5 rounded-full bg-slate-800 font-mono text-[11px] font-extrabold text-emerald-400 shrink-0 text-center min-w-10.5">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-800 font-mono text-[11px] font-extrabold text-emerald-400 shrink-0 text-center min-w-10.5
+                        ">
                           {ev.clock || '•'}
                         </span>
 
@@ -594,30 +603,36 @@ interface MatchDetailPanelProps {
   clips?: VideoHighlight[];
   activeTab: ScoreDetailTab;
   onTabChange: (tab: ScoreDetailTab) => void;
-  onOpenInArena: (match: LiveMatch) => void;
+  onClose?: () => void;
 }
 
 /**
  * Sticky Right-Side Match Detail Card for Live Scores (Flashscore / Sofascore style):
  * Shows clicked match's standard timeline (19' sub IN/OUT, goals, cards, fouls),
- * Win Prediction vs H2H, Team Stats, Lineups/Boxscore, and Live Chat.
+ * Win Prediction vs H2H, Team Stats, Lineups/Boxscore, Highlights, 2D Pitch & Live Chat
+ * strictly inline without navigating away from Live Scores.
  */
 export function MatchDetailPanel({
   match,
   summary,
   isLoadingSummary,
+  clips = [],
   activeTab,
   onTabChange,
-  onOpenInArena,
+  onClose,
 }: MatchDetailPanelProps) {
   const [timelineFilter, setTimelineFilter] = useState<
     'all' | 'goals' | 'subs' | 'cards' | 'fouls'
   >('all');
+  const [showInlinePitch, setShowInlinePitch] = useState(false);
+  const [activeClip, setActiveClip] = useState<VideoHighlight | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setTimelineFilter('all');
+    setShowInlinePitch(false);
+    setActiveClip(null);
   }, [match.id]);
 
   useEffect(() => {
@@ -697,9 +712,19 @@ export function MatchDetailPanel({
     >
       {/* Header Banner */}
       <div className="space-y-3 shrink-0">
+        {onClose && (
+          <button
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Matches
+          </button>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-            <span className="text-emerald-400">{match.league}</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold min-w-0">
+            <span className="text-emerald-400 truncate">{match.league}</span>
             {match.roundName && (
               <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">
                 {match.roundName}
@@ -717,13 +742,19 @@ export function MatchDetailPanel({
           </div>
 
           <button
-            onClick={() => onOpenInArena(match)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer shrink-0"
+            onClick={() => setShowInlinePitch((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer shrink-0 ${
+              showInlinePitch
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+            }`}
           >
-            <Play className="w-3 h-3 fill-current" />
-            {match.status === 'LIVE' ? 'Watch Stream' : 'Open Arena'}
+            <Zap className="w-3 h-3" />
+            {showInlinePitch ? 'Hide 2D Pitch' : '2D Pitch'}
           </button>
         </div>
+
+        {showInlinePitch && <LivePitchTracker match={match} />}
 
         {/* Scoreboard Row */}
         <div className="p-3.5 rounded-xl bg-slate-950/70 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
@@ -810,6 +841,7 @@ export function MatchDetailPanel({
               label: `📊 Stats (${homeStats.length})`,
             },
             { id: 'lineups', label: '📋 Lineups' },
+            { id: 'clips', label: `🎬 Clips (${clips.length})` },
             { id: 'chat', label: '💬 Chat' },
           ] as const
         ).map((tab) => (
@@ -1078,6 +1110,68 @@ export function MatchDetailPanel({
             ) : (
               <p className="p-5 rounded-xl bg-slate-950/70 text-xs text-slate-400 text-center">
                 Starting lineups are unavailable for this fixture right now.
+              </p>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'clips' && (
+          <div className="space-y-3">
+            {activeClip && (
+              <UniversalPlayer
+                slot={
+                  {
+                    id: `inline-clip-${activeClip.id}`,
+                    title: activeClip.title,
+                    subtitle: `${match.league} • Official Highlight`,
+                    url: activeClip.videoUrl,
+                    type:
+                      activeClip.videoUrl.includes('youtube.com') ||
+                      activeClip.videoUrl.includes('youtu.be')
+                        ? 'youtube'
+                        : 'video',
+                  } satisfies ActiveStreamSlot
+                }
+                onClose={() => setActiveClip(null)}
+              />
+            )}
+
+            {clips.length > 0 ? (
+              <div className="space-y-2">
+                {clips.map((clip) => (
+                  <button
+                    key={clip.id}
+                    onClick={() => setActiveClip(clip)}
+                    className={`w-full flex items-center gap-3 p-2 rounded-xl text-left transition cursor-pointer ${
+                      activeClip?.id === clip.id
+                        ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
+                        : 'bg-slate-950/70 hover:bg-slate-950'
+                    }`}
+                  >
+                    <div className="relative w-24 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0">
+                      <img
+                        src={clip.thumbnail}
+                        alt={clip.title}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                        <Play className="w-4 h-4 text-white fill-current" />
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-100 line-clamp-2">
+                        {clip.title}
+                      </p>
+                      <span className="text-[10px] text-emerald-400 font-bold">
+                        ▶ {clip.displayDuration || 'HD'}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="p-5 rounded-xl bg-slate-950/70 text-xs text-slate-400 text-center">
+                No YouTube highlight clip uploaded yet for this match.
               </p>
             )}
           </div>

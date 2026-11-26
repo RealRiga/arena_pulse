@@ -21,9 +21,26 @@ import {
 } from '../types';
 
 interface EndpointConfig {
+  id: string;
   sport: Exclude<SportCategory, 'all'>;
   leagueName: string;
+  shortName: string;
   url: string;
+}
+
+export interface LeagueCatalogItem {
+  id: string;
+  sport: Exclude<SportCategory, 'all'>;
+  name: string;
+  shortName: string;
+}
+
+export interface HighlightLeagueItem {
+  id: string;
+  sport: Exclude<SportCategory, 'all'>;
+  name: string;
+  query: string;
+  channelMatch?: string;
 }
 
 export interface OfficialYouTubeChannel {
@@ -152,100 +169,249 @@ export const OFFICIAL_YOUTUBE_SPORTS_CHANNELS: OfficialYouTubeChannel[] = [
 ];
 
 const ESPN_ENDPOINTS: EndpointConfig[] = [
-  // Football / Soccer
+  // Football / Soccer (Top European & Global Leagues first)
   {
-    sport: 'football',
-    leagueName: 'UEFA Champions League',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard',
-  },
-  {
-    sport: 'football',
-    leagueName: 'UEFA Europa League',
-    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard',
-  },
-  {
+    id: 'eng.1',
     sport: 'football',
     leagueName: 'Premier League',
+    shortName: 'EPL',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
   },
   {
+    id: 'esp.1',
     sport: 'football',
     leagueName: 'LaLiga',
+    shortName: 'LaLiga',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard',
   },
   {
+    id: 'uefa.champions',
+    sport: 'football',
+    leagueName: 'UEFA Champions League',
+    shortName: 'UCL',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard',
+  },
+  {
+    id: 'uefa.europa',
+    sport: 'football',
+    leagueName: 'UEFA Europa League',
+    shortName: 'UEL',
+    url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard',
+  },
+  {
+    id: 'ita.1',
     sport: 'football',
     leagueName: 'Serie A',
+    shortName: 'Serie A',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard',
   },
   {
+    id: 'ger.1',
     sport: 'football',
     leagueName: 'Bundesliga',
+    shortName: 'Bundesliga',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard',
   },
   {
+    id: 'fra.1',
     sport: 'football',
     leagueName: 'Ligue 1',
+    shortName: 'Ligue 1',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard',
   },
   {
+    id: 'usa.1',
     sport: 'football',
     leagueName: 'MLS',
+    shortName: 'MLS',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard',
   },
   {
+    id: 'conmebol.libertadores',
     sport: 'football',
     leagueName: 'Copa Libertadores',
+    shortName: 'Libertadores',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/conmebol.libertadores/scoreboard',
   },
   {
+    id: 'mex.1',
     sport: 'football',
     leagueName: 'Liga MX',
+    shortName: 'Liga MX',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/mex.1/scoreboard',
   },
   {
+    id: 'bra.1',
     sport: 'football',
     leagueName: 'Brasileirão Série A',
+    shortName: 'Brasileirão',
     url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/scoreboard',
   },
   // Basketball
   {
+    id: 'nba',
     sport: 'basketball',
     leagueName: 'NBA',
+    shortName: 'NBA',
     url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard',
   },
   {
+    id: 'wnba',
     sport: 'basketball',
     leagueName: 'WNBA',
+    shortName: 'WNBA',
     url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard',
   },
   {
+    id: 'mens-college-basketball',
     sport: 'basketball',
     leagueName: 'NCAA Men’s Basketball',
+    shortName: 'NCAA',
     url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard',
   },
   // Tennis
   {
+    id: 'atp',
     sport: 'tennis',
     leagueName: 'ATP Tennis Tour',
+    shortName: 'ATP',
     url: 'https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard',
   },
   {
+    id: 'wta',
     sport: 'tennis',
     leagueName: 'WTA Tennis Tour',
+    shortName: 'WTA',
     url: 'https://site.api.espn.com/apis/site/v2/sports/tennis/wta/scoreboard',
   },
   // Motorsport
   {
+    id: 'f1',
     sport: 'motorsport',
     leagueName: 'Formula 1',
+    shortName: 'Formula 1',
     url: 'https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard',
   },
   // Combat
   {
+    id: 'ufc',
     sport: 'combat',
     leagueName: 'UFC / MMA',
+    shortName: 'UFC / MMA',
     url: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard',
+  },
+];
+
+export const SPORT_LEAGUES: LeagueCatalogItem[] = ESPN_ENDPOINTS.map((ep) => ({
+  id: ep.id,
+  sport: ep.sport,
+  name: ep.leagueName,
+  shortName: ep.shortName,
+}));
+
+export const HIGHLIGHT_LEAGUES: HighlightLeagueItem[] = [
+  {
+    id: 'eng.1',
+    sport: 'football',
+    name: 'Premier League (EPL)',
+    query: 'Premier League official highlights',
+    channelMatch: 'Premier League',
+  },
+  {
+    id: 'esp.1',
+    sport: 'football',
+    name: 'LaLiga',
+    query: 'LaLiga official match highlights',
+    channelMatch: 'LALIGA',
+  },
+  {
+    id: 'uefa.champions',
+    sport: 'football',
+    name: 'UEFA Champions League',
+    query: 'UEFA Champions League highlights CBS Sports Golazo',
+    channelMatch: 'Champions League',
+  },
+  {
+    id: 'uefa.europa',
+    sport: 'football',
+    name: 'UEFA Europa League',
+    query: 'UEFA Europa League official highlights',
+  },
+  {
+    id: 'ita.1',
+    sport: 'football',
+    name: 'Serie A',
+    query: 'Serie A official highlights',
+    channelMatch: 'Serie A',
+  },
+  {
+    id: 'ger.1',
+    sport: 'football',
+    name: 'Bundesliga',
+    query: 'Bundesliga official highlights',
+    channelMatch: 'Bundesliga',
+  },
+  {
+    id: 'fra.1',
+    sport: 'football',
+    name: 'Ligue 1',
+    query: 'Ligue 1 official highlights',
+    channelMatch: 'Ligue 1',
+  },
+  {
+    id: 'nba',
+    sport: 'basketball',
+    name: 'NBA',
+    query: 'NBA official game highlights',
+    channelMatch: 'NBA',
+  },
+  {
+    id: 'fiba',
+    sport: 'basketball',
+    name: 'FIBA Basketball',
+    query: 'FIBA basketball highlights',
+    channelMatch: 'FIBA',
+  },
+  {
+    id: 'atp',
+    sport: 'tennis',
+    name: 'ATP Tour',
+    query: 'ATP Tour tennis highlights',
+    channelMatch: 'ATP',
+  },
+  {
+    id: 'wta',
+    sport: 'tennis',
+    name: 'WTA Tour',
+    query: 'WTA tennis match highlights',
+  },
+  {
+    id: 'f1',
+    sport: 'motorsport',
+    name: 'Formula 1',
+    query: 'Formula 1 race highlights',
+    channelMatch: 'Formula 1',
+  },
+  {
+    id: 'ufc',
+    sport: 'combat',
+    name: 'UFC / MMA',
+    query: 'UFC official fight highlights',
+    channelMatch: 'UFC',
+  },
+  {
+    id: 'lol',
+    sport: 'esports',
+    name: 'LoL Esports',
+    query: 'LoL Esports match highlights',
+    channelMatch: 'LoL Esports',
+  },
+  {
+    id: 'cs2',
+    sport: 'esports',
+    name: 'CS2 Championship',
+    query: 'ESL Counter-Strike CS2 highlights',
+    channelMatch: 'ESL Counter-Strike',
   },
 ];
 
@@ -533,7 +699,8 @@ function parseCompetitionToMatch(
   competition: any,
   sport: Exclude<SportCategory, 'all'>,
   fallbackLeague: string,
-  summaryBaseUrl?: string
+  summaryBaseUrl?: string,
+  leagueId?: string
 ): LiveMatch | null {
   try {
     const competitors = competition.competitors || [];
@@ -693,6 +860,7 @@ function parseCompetitionToMatch(
           ? `${summaryBaseUrl}?event=${event.id}`
           : undefined,
       sport,
+      leagueId,
       league: fallbackLeague,
       homeTeam: {
         id: homeId ? String(homeId) : undefined,
@@ -738,7 +906,8 @@ function extractMatchesFromEspnEvent(
   event: any,
   sport: Exclude<SportCategory, 'all'>,
   leagueTitle: string,
-  summaryBaseUrl?: string
+  summaryBaseUrl?: string,
+  leagueId?: string
 ): LiveMatch[] {
   const results: LiveMatch[] = [];
 
@@ -754,7 +923,8 @@ function extractMatchesFromEspnEvent(
           comp,
           sport,
           groupName,
-          summaryBaseUrl
+          summaryBaseUrl,
+          leagueId
         );
         if (parsed) results.push(parsed);
       }
@@ -769,7 +939,8 @@ function extractMatchesFromEspnEvent(
       comp,
       sport,
       leagueTitle,
-      summaryBaseUrl
+      summaryBaseUrl,
+      leagueId
     );
     if (parsed) results.push(parsed);
   }
@@ -804,7 +975,13 @@ async function fetchRawEspnDate(espnDate: string): Promise<LiveMatch[]> {
       const parsedMatches: LiveMatch[] = [];
       for (const ev of events) {
         parsedMatches.push(
-          ...extractMatchesFromEspnEvent(ev, ep.sport, leagueTitle, summaryBaseUrl)
+          ...extractMatchesFromEspnEvent(
+            ev,
+            ep.sport,
+            leagueTitle,
+            summaryBaseUrl,
+            ep.id
+          )
         );
       }
       return parsedMatches;
@@ -903,6 +1080,70 @@ export async function fetchAllLiveMatches(dateParam?: string): Promise<{
     }
   }
   return fetchMatchesForLocalDate(toInputDateValue(new Date()));
+}
+
+/**
+ * Fetches recent results & upcoming fixtures for a specific league across a +/- 3-day window + default matchweek,
+ * so selecting EPL, LaLiga, NBA, etc. always shows its fixtures even when today has 0 matches.
+ */
+export async function fetchMatchesForLeague(leagueIdOrName: string): Promise<LiveMatch[]> {
+  const lower = leagueIdOrName.toLowerCase();
+  const ep = ESPN_ENDPOINTS.find(
+    (item) =>
+      item.id.toLowerCase() === lower ||
+      item.leagueName.toLowerCase() === lower ||
+      item.shortName.toLowerCase() === lower
+  );
+  if (!ep) return [];
+
+  const now = new Date();
+  const urls = [ep.url];
+  for (let offset = -3; offset <= 3; offset++) {
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    urls.push(`${ep.url}?dates=${formatEspnDate(dt)}`);
+  }
+
+  const summaryBaseUrl = ep.url.replace('/scoreboard', '/summary');
+  const responses = await Promise.allSettled(
+    urls.map(async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    })
+  );
+
+  const seenIds = new Set<string>();
+  const list: LiveMatch[] = [];
+
+  for (const r of responses) {
+    if (r.status !== 'fulfilled') continue;
+    const data = r.value;
+    const leagueTitle = data.leagues?.[0]?.name || ep.leagueName;
+    for (const ev of data.events || []) {
+      for (const parsed of extractMatchesFromEspnEvent(
+        ev,
+        ep.sport,
+        leagueTitle,
+        summaryBaseUrl,
+        ep.id
+      )) {
+        if (seenIds.has(parsed.id)) continue;
+        seenIds.add(parsed.id);
+        list.push(parsed);
+      }
+    }
+  }
+
+  const prio = { LIVE: 0, UPCOMING: 1, FT: 2 };
+  list.sort((a, b) => {
+    const pDiff = prio[a.status] - prio[b.status];
+    if (pDiff !== 0) return pDiff;
+    const ta = new Date(a.startTime).getTime();
+    const tb = new Date(b.startTime).getTime();
+    return a.status === 'FT' ? tb - ta : ta - tb;
+  });
+
+  return list;
 }
 
 function parseSummaryRoster(
@@ -1786,13 +2027,16 @@ function decodeYouTubeText(str: string): string {
 }
 
 /**
- * Fetches real YouTube videos for a specific match query (e.g., "Club Brugge vs Liverpool highlights")
- * using YouTube search via the local `/yt-proxy` (with rss2json fallback).
+ * Shared YouTube search scraper via local `/yt-proxy`, strictly filtering out Shorts & video-game simulations.
  */
-export async function fetchMatchSpecificHighlights(
-  match: LiveMatch
+async function searchYouTubeVideos(
+  searchQuery: string,
+  sport: SportCategory,
+  league: string,
+  descriptionText: string,
+  matchTitle?: string,
+  limit = 8
 ): Promise<VideoHighlight[]> {
-  const searchQuery = `${match.homeTeam.name} vs ${match.awayTeam.name} ${match.league} highlights`;
   const results: VideoHighlight[] = [];
   const seenVideoIds = new Set<string>();
 
@@ -1800,69 +2044,103 @@ export async function fetchMatchSpecificHighlights(
     const res = await fetch(
       `/yt-proxy/results?search_query=${encodeURIComponent(searchQuery)}`
     );
-    if (res.ok) {
-      const html = await res.text();
-      const chunks = html.split('"videoRenderer":{').slice(1);
-      for (const rawChunk of chunks) {
-        const chunk = rawChunk.slice(0, 8000);
-        const videoId = /"videoId":"([a-zA-Z0-9_-]{11})"/.exec(chunk)?.[1];
-        const rawTitle =
-          /"title":\{"runs":\[\{"text":"([^"]+)"\}/.exec(chunk)?.[1] ||
-          /"title":\{"simpleText":"([^"]+)"\}/.exec(chunk)?.[1];
-        const lengthText = /"lengthText":\{[^}]*"simpleText":"([0-9:]+)"/.exec(
-          chunk
-        )?.[1];
+    if (!res.ok) return results;
 
-        if (!videoId || !rawTitle) continue;
+    const html = await res.text();
+    const chunks = html.split('"videoRenderer":{').slice(1);
+    for (const rawChunk of chunks) {
+      const chunk = rawChunk.slice(0, 8000);
+      const videoId = /"videoId":"([a-zA-Z0-9_-]{11})"/.exec(chunk)?.[1];
+      const rawTitle =
+        /"title":\{"runs":\[\{"text":"([^"]+)"\}/.exec(chunk)?.[1] ||
+        /"title":\{"simpleText":"([^"]+)"\}/.exec(chunk)?.[1];
+      const lengthText = /"lengthText":\{[^}]*"simpleText":"([0-9:]+)"/.exec(
+        chunk
+      )?.[1];
 
-        const title = decodeYouTubeText(rawTitle);
+      if (!videoId || !rawTitle) continue;
 
-        // Reject vertical/Short clips (under 60s, /shorts/, reelWatchEndpoint, #shorts)
-        if (
-          chunk.includes('reelWatchEndpoint') ||
-          chunk.includes('/shorts/') ||
-          /#shorts?\b/i.test(title)
-        ) {
-          continue;
-        }
-        if (lengthText) {
-          const parts = lengthText.split(':').map(Number);
-          if (parts.length === 2 && parts[0] === 0) {
-            continue;
-          }
-        }
+      const title = decodeYouTubeText(rawTitle);
 
-        // Reject video game simulations (eFootball / PES / EA FC / FIFA)
-        if (
-          /efootball|pes\s*2[0-9]|simulation|ea\s*fc|fc\s*2[4-7]|fifa\s*2[0-9]/i.test(
-            title
-          )
-        ) {
-          continue;
-        }
-
-        if (!seenVideoIds.has(videoId)) {
-          seenVideoIds.add(videoId);
-          results.push({
-            id: `yt-match-${videoId}`,
-            title,
-            description: `${match.homeTeam.name} vs ${match.awayTeam.name} • YouTube Official Highlight`,
-            thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
-            videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-            displayDuration: lengthText || 'YouTube HD',
-            sport: match.sport,
-            league: match.league,
-            matchTitle: `${match.homeTeam.name} vs ${match.awayTeam.name}`,
-          });
-        }
-        if (results.length >= 6) break;
+      // Reject vertical/Short clips (under 60s, /shorts/, reelWatchEndpoint, #shorts)
+      if (
+        chunk.includes('reelWatchEndpoint') ||
+        chunk.includes('/shorts/') ||
+        /#shorts?\b/i.test(title)
+      ) {
+        continue;
       }
+      if (lengthText) {
+        const parts = lengthText.split(':').map(Number);
+        if (parts.length === 2 && parts[0] === 0) {
+          continue;
+        }
+      }
+
+      // Reject video game simulations (eFootball / PES / EA FC / FIFA)
+      if (
+        /efootball|pes\s*2[0-9]|simulation|ea\s*fc|fc\s*2[4-7]|fifa\s*2[0-9]/i.test(
+          title
+        )
+      ) {
+        continue;
+      }
+
+      if (!seenVideoIds.has(videoId)) {
+        seenVideoIds.add(videoId);
+        results.push({
+          id: `yt-search-${videoId}`,
+          title,
+          description: descriptionText,
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+          videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          displayDuration: lengthText || 'YouTube HD',
+          sport,
+          league,
+          matchTitle,
+        });
+      }
+      if (results.length >= limit) break;
     }
   } catch {
-    // Fallback handled below
+    // ignore network failure
   }
 
   return results;
+}
+
+/**
+ * Fetches real YouTube videos for a specific match query (e.g., "Club Brugge vs Liverpool highlights")
+ */
+export async function fetchMatchSpecificHighlights(
+  match: LiveMatch
+): Promise<VideoHighlight[]> {
+  return searchYouTubeVideos(
+    `${match.homeTeam.name} vs ${match.awayTeam.name} ${match.league} highlights`,
+    match.sport,
+    match.league,
+    `${match.homeTeam.name} vs ${match.awayTeam.name} • YouTube Official Highlight`,
+    `${match.homeTeam.name} vs ${match.awayTeam.name}`,
+    6
+  );
+}
+
+/**
+ * Fetches league-specific YouTube match highlights on demand (EPL, LaLiga, UCL, NBA, etc.)
+ */
+export async function fetchLeagueYouTubeHighlights(
+  leagueName: string,
+  sport: Exclude<SportCategory, 'all'>,
+  queryOverride?: string
+): Promise<VideoHighlight[]> {
+  return searchYouTubeVideos(
+    queryOverride || `${leagueName} match highlights`,
+    sport,
+    leagueName,
+    `${leagueName} • Official YouTube Highlights`,
+    undefined,
+    12
+  );
 }
 
 /**

@@ -51,40 +51,40 @@ export const LivePitchTracker: React.FC<LivePitchTrackerProps> = ({ match }) => 
     match.awayTeam.stats?.find((s) => s.name === 'possessionPct')?.value || '48';
 
   return (
-    <div className="relative w-full aspect-video max-h-[72vh] rounded-2xl overflow-hidden bg-gradient-to-b from-emerald-950 via-emerald-900 to-slate-950 text-white shadow-2xl flex flex-col justify-between p-4 sm:p-6 select-none">
+    <div className="pitch-dark-surface relative w-full min-h-[320px] sm:min-h-0 sm:aspect-video sm:max-h-[72vh] rounded-2xl overflow-hidden bg-gradient-to-b from-emerald-950 via-emerald-900 to-slate-950 text-white shadow-2xl flex flex-col justify-between p-3.5 sm:p-6 select-none">
       {/* Stadium Floodlight Glow */}
       <div className="absolute -top-24 left-1/4 w-96 h-96 bg-emerald-400/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -top-24 right-1/4 w-96 h-96 bg-cyan-400/15 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top Scoreboard Overlay */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 bg-slate-950/75 backdrop-blur-md px-4 py-2.5 rounded-xl">
-        <div className="flex items-center gap-2.5">
+      <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3 bg-slate-950/75 backdrop-blur-md px-3 sm:px-4 py-2.5 rounded-xl">
+        <div className="flex items-center gap-2 min-w-0">
           {match.homeTeam.logo ? (
             <img
               src={match.homeTeam.logo}
               alt={match.homeTeam.shortName}
-              className="w-7 h-7 object-contain"
+              className="w-6 h-6 sm:w-7 sm:h-7 object-contain shrink-0"
             />
           ) : (
-            <Shield className="w-6 h-6 text-emerald-400" />
+            <Shield className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400 shrink-0" />
           )}
-          <div>
-            <p className="text-xs sm:text-sm font-extrabold text-white leading-tight">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
               {match.homeTeam.name}
             </p>
-            <p className="text-[10px] text-emerald-300 font-semibold">
-              Possession {homePoss}%
+            <p className="text-[10px] text-emerald-300 font-semibold truncate">
+              Poss {homePoss}%
             </p>
           </div>
         </div>
 
-        <div className="flex flex-col items-center">
-          <div className="flex items-center gap-3 px-4 py-1 rounded-xl bg-black/60 font-mono text-xl sm:text-2xl font-black text-emerald-400">
+        <div className="flex flex-col items-center shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-1 rounded-xl bg-black/60 font-mono text-base sm:text-2xl font-black text-emerald-400">
             <span>{match.homeTeam.score ?? '0'}</span>
             <span className="text-slate-500">:</span>
             <span>{match.awayTeam.score ?? '0'}</span>
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 mt-1 flex items-center gap-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 mt-1 flex items-center gap-1 whitespace-nowrap">
             {match.status === 'LIVE' && (
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
             )}
@@ -92,23 +92,23 @@ export const LivePitchTracker: React.FC<LivePitchTrackerProps> = ({ match }) => 
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5 text-right">
-          <div>
-            <p className="text-xs sm:text-sm font-extrabold text-white leading-tight">
+        <div className="flex items-center justify-end gap-2 text-right min-w-0">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-extrabold text-white leading-tight truncate">
               {match.awayTeam.name}
             </p>
-            <p className="text-[10px] text-sky-300 font-semibold">
-              Possession {awayPoss}%
+            <p className="text-[10px] text-sky-300 font-semibold truncate">
+              Poss {awayPoss}%
             </p>
           </div>
           {match.awayTeam.logo ? (
             <img
               src={match.awayTeam.logo}
               alt={match.awayTeam.shortName}
-              className="w-7 h-7 object-contain"
+              className="w-6 h-6 sm:w-7 sm:h-7 object-contain shrink-0"
             />
           ) : (
-            <Shield className="w-6 h-6 text-sky-400" />
+            <Shield className="w-5 h-5 sm:w-6 sm:h-6 text-sky-400 shrink-0" />
           )}
         </div>
       </div>
@@ -232,18 +232,19 @@ export const LivePitchTracker: React.FC<LivePitchTrackerProps> = ({ match }) => 
       </div>
 
       {/* Bottom Live Match Ticker & Key Events */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 bg-slate-950/75 backdrop-blur-md px-4 py-2 rounded-xl text-xs">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">
-            <Activity className="w-3 h-3" />
-            ARENAPULSE LIVE PITCH TRACKER
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 bg-slate-950/75 backdrop-blur-md px-3 sm:px-4 py-2 rounded-xl text-xs min-w-0 overflow-hidden">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold text-[10px] shrink-0 whitespace-nowrap">
+            <Activity className="w-3 h-3 shrink-0" />
+            <span className="sm:hidden">LIVE PITCH</span>
+            <span className="hidden sm:inline">ARENAPULSE LIVE PITCH TRACKER</span>
           </span>
-          <span className="text-slate-300 font-medium truncate">
+          <span className="text-slate-300 font-medium truncate min-w-0 flex-1">
             {match.league} {match.venue ? `• ${match.venue}` : ''}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full">
           {match.keyEvents && match.keyEvents.length > 0 ? (
             match.keyEvents.slice(-3).map((ev) => (
               <span

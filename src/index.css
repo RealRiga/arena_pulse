@@ -119,8 +119,20 @@ html:not(.dark) .hover\:bg-slate-700:hover {
 }
 
 /* Text color remapping for high-contrast readability on white */
-html:not(.dark) .text-white:not(.bg-emerald-600 *):not(.bg-rose-600 *):not(.from-emerald-500 *):not(.bg-black *):not(.player-fullscreen *) {
+html:not(.dark) .text-white:not(.bg-emerald-600 *):not(.bg-rose-600 *):not(.from-emerald-500 *):not(.bg-black *):not(.player-fullscreen *):not(.pitch-dark-surface *) {
   color: #0f172a;
+}
+
+/* Keep dark 2D Pitch Tracker overlay crisp even in light mode */
+html:not(.dark) .pitch-dark-surface .bg-slate-950\/75 {
+  background-color: rgba(2, 6, 23, 0.78) !important;
+  box-shadow: none !important;
+}
+html:not(.dark) .pitch-dark-surface .text-white {
+  color: #ffffff !important;
+}
+html:not(.dark) .pitch-dark-surface .text-slate-300 {
+  color: #cbd5e1 !important;
 }
 
 /* Keep fullscreen player surface and header dark with crisp white controls even in light mode */

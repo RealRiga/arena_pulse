@@ -34,11 +34,14 @@ import {
   VideoHighlight,
 } from './types';
 import {
-  OFFICIAL_YOUTUBE_SPORTS_CHANNELS,
+  HIGHLIGHT_LEAGUES,
+  SPORT_LEAGUES,
   fetchAllLiveMatches,
   fetchAllVideoHighlights,
+  fetchLeagueYouTubeHighlights,
   fetchMatchSpecificHighlights,
   fetchMatchSummary,
+  fetchMatchesForLeague,
   fetchMatchesForLocalDate,
   toInputDateValue,
 } from './services/sportsApi';
@@ -134,6 +137,12 @@ export default function App() {
     'ALL' | 'LIVE' | 'FT' | 'UPCOMING' | 'FAVORITES'
   >('ALL');
   const [selectedScoreLeague, setSelectedScoreLeague] = useState<string>('all');
+  const [selectedArenaLeague, setSelectedArenaLeague] = useState<string>('all');
+  const [isMobileScoreDetailOpen, setIsMobileScoreDetailOpen] = useState(false);
+  const [leagueFixtureMatches, setLeagueFixtureMatches] = useState<LiveMatch[]>([]);
+  const [isLoadingLeagueFixtures, setIsLoadingLeagueFixtures] = useState(false);
+  const leagueMatchesCacheRef = useRef<Record<string, LiveMatch[]>>({});
+
   const [favoriteMatchIds, setFavoriteMatchIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('arenapulse_favorite_matches');
@@ -214,8 +223,15 @@ export default function App() {
   const [allHighlights, setAllHighlights] = useState<VideoHighlight[]>([]);
   const [isLoadingHighlights, setIsLoadingHighlights] = useState(true);
   const [highlightsUpdatedAt, setHighlightsUpdatedAt] = useState<string>('');
-  const [selectedYtChannel, setSelectedYtChannel] = useState<string>('all');
+  const [selectedHighlightLeague, setSelectedHighlightLeague] = useState<string>('all');
+  const [leagueHighlightsMap, setLeagueHighlightsMap] = useState<
+    Record<string, VideoHighlight[]>
+  >({});
+  const [isLoadingLeagueHighlights, setIsLoadingLeagueHighlights] = useState(false);
+  const leagueHighlightsCacheRef = useRef<Record<string, VideoHighlight[]>>({});
   const [activeHighlightSlot, setActiveHighlightSlot] = useState<ActiveStreamSlot | null>(null);
+  const [activeIptvSlot, setActiveIptvSlot] = useState<ActiveStreamSlot | null>(null);
+  const [activePlatformSlot, setActivePlatformSlot] = useState<ActiveStreamSlot | null>(null);
   const [matchClips, setMatchClips] = useState<VideoHighlight[]>([]);
   const [isLoadingMatchClips, setIsLoadingMatchClips] = useState(false);
 
@@ -478,12 +494,17 @@ export default function App() {
     }
 
     launchStreamInPlayer(slotData, addToMultiView);
-    setActiveView('dashboard');
+    if (addToMultiView && activeView !== 'dashboard') {
+      setIptvSyncBanner(`Added "${clip.title}" to Live Arena Multi-View.`);
+    }
   };
 
   const handleInspectScoreMatch = (match: LiveMatch) => {
     setSelectedMatch(match);
     setScoreDetailTab(match.status === 'UPCOMING' ? 'predict' : 'events');
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setIsMobileScoreDetailOpen(true);
+    }
   };
 
   const handleSelectMatch = async (
@@ -499,7 +520,6 @@ export default function App() {
       | 'servers'
   ) => {
     setSelectedMatch(match);
-    setActiveView('dashboard');
 
     const smartTab =
       preferredTab ??
@@ -599,14 +619,25 @@ export default function App() {
   };
 
   const handlePlayIptvChannel = (ch: IPTVChannel, addToMultiView = false) => {
-    launchStreamInPlayer(
-      {
-        title: ch.name,
-        subtitle: `${ch.group}${ch.country ? ` • ${ch.country}` : ''}`,
-        url: ch.url,
-      },
-      addToMultiView
-    );
+    const slotData: Omit<ActiveStreamSlot, 'id'> = {
+      title: ch.name,
+      subtitle: `${ch.group}${ch.country ? ` • ${ch.country}` : ''}`,
+      url: ch.url,
+    };
+
+    if (!addToMultiView && activeView === 'iptv') {
+      setActiveIptvSlot({
+        ...slotData,
+        id: `iptv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    launchStreamInPlayer(slotData, addToMultiView);
+    if (addToMultiView && activeView !== 'dashboard') {
+      setIptvSyncBanner(`Added "${ch.name}" to Live Arena Multi-View.`);
+    }
   };
 
   const handlePlayPlatformStream = (platform: FreePlatformEntry) => {
@@ -614,14 +645,24 @@ export default function App() {
       window.open(platform.url, '_blank', 'noopener');
       return;
     }
-    launchStreamInPlayer({
+    const slotData: Omit<ActiveStreamSlot, 'id'> = {
       title: platform.name,
       subtitle: platform.badge,
       url: platform.streamUrl,
       type: platform.streamType,
       externalUrl: platform.url,
-    });
-    setActiveView('dashboard');
+    };
+
+    if (activeView === 'platforms') {
+      setActivePlatformSlot({
+        ...slotData,
+        id: `plat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    launchStreamInPlayer(slotData);
   };
 
   const handleSyncPublicIptv = async () => {
@@ -709,9 +750,127 @@ export default function App() {
     [matches, selectedSport]
   );
 
+  const availableLeaguesForSport = useMemo(() => {
+    return SPORT_LEAGUES.filter(
+      (lg) => selectedSport === 'all' || lg.sport === selectedSport
+    );
+  }, [selectedSport]);
+
+  const availableHighlightLeagues = useMemo(() => {
+    return HIGHLIGHT_LEAGUES.filter(
+      (lg) => selectedSport === 'all' || lg.sport === selectedSport
+    );
+  }, [selectedSport]);
+
+  useEffect(() => {
+    setSelectedHighlightLeague('all');
+    setSelectedScoreLeague('all');
+    setSelectedArenaLeague('all');
+    setIsMobileScoreDetailOpen(false);
+  }, [selectedSport]);
+
+  useEffect(() => {
+    setIsMobileScoreDetailOpen(false);
+  }, [selectedScoreDate, activeView]);
+
+  // Fetch +/- 3d + current matchweek fixtures on demand when user selects a specific league (e.g. EPL, LaLiga, NBA)
+  const activeLeagueFilterName =
+    activeView === 'scores' ? selectedScoreLeague : selectedArenaLeague;
+
+  useEffect(() => {
+    if (activeLeagueFilterName === 'all') {
+      setLeagueFixtureMatches([]);
+      setIsLoadingLeagueFixtures(false);
+      return;
+    }
+
+    const catalogItem = SPORT_LEAGUES.find(
+      (l) => l.name === activeLeagueFilterName || l.id === activeLeagueFilterName
+    );
+    if (!catalogItem) {
+      setLeagueFixtureMatches([]);
+      return;
+    }
+
+    const cached = leagueMatchesCacheRef.current[catalogItem.id];
+    if (cached) {
+      setLeagueFixtureMatches(cached);
+      setIsLoadingLeagueFixtures(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingLeagueFixtures(true);
+    fetchMatchesForLeague(catalogItem.id)
+      .then((fetched) => {
+        if (cancelled) return;
+        leagueMatchesCacheRef.current[catalogItem.id] = fetched;
+        setLeagueFixtureMatches(fetched);
+      })
+      .catch(() => {
+        if (!cancelled) setLeagueFixtureMatches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingLeagueFixtures(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLeagueFilterName]);
+
+  // Fetch league-specific YouTube highlights on demand when user picks EPL, LaLiga, UCL, NBA, etc.
+  useEffect(() => {
+    if (selectedHighlightLeague === 'all') {
+      setIsLoadingLeagueHighlights(false);
+      return;
+    }
+
+    const item = HIGHLIGHT_LEAGUES.find((h) => h.id === selectedHighlightLeague);
+    if (!item) return;
+
+    if (leagueHighlightsCacheRef.current[item.id]) {
+      setLeagueHighlightsMap((prev) => ({
+        ...prev,
+        [item.id]: leagueHighlightsCacheRef.current[item.id],
+      }));
+      setIsLoadingLeagueHighlights(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingLeagueHighlights(true);
+    fetchLeagueYouTubeHighlights(item.name, item.sport, item.query)
+      .then((clips) => {
+        if (cancelled) return;
+        leagueHighlightsCacheRef.current[item.id] = clips;
+        setLeagueHighlightsMap((prev) => ({
+          ...prev,
+          [item.id]: clips,
+        }));
+      })
+      .catch(() => {
+        // fallback to existing allHighlights match
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingLeagueHighlights(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedHighlightLeague]);
+
   const filteredMatches = useMemo(() => {
-    return matches.filter((m) => {
+    const base = matches.filter((m) => {
       if (selectedSport !== 'all' && m.sport !== selectedSport) return false;
+      if (
+        selectedArenaLeague !== 'all' &&
+        m.leagueId !== selectedArenaLeague &&
+        m.league !== selectedArenaLeague
+      ) {
+        return false;
+      }
       if (statusFilter === 'LIVE' && m.status !== 'LIVE') return false;
       if (statusFilter === 'UPCOMING' && m.status !== 'UPCOMING') return false;
       if (statusFilter === 'FT' && m.status !== 'FT') return false;
@@ -723,28 +882,31 @@ export default function App() {
       }
       return true;
     });
-  }, [matches, selectedSport, statusFilter, searchQuery]);
 
-  const availableYtChannelsForSport = useMemo(() => {
-    return OFFICIAL_YOUTUBE_SPORTS_CHANNELS.filter(
-      (ch) => selectedSport === 'all' || ch.sport === selectedSport
-    );
-  }, [selectedSport]);
+    if (selectedArenaLeague !== 'all' && base.length === 0 && leagueFixtureMatches.length > 0) {
+      return leagueFixtureMatches.filter((m) => {
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const text = `${m.homeTeam.name} ${m.awayTeam.name} ${m.league}`.toLowerCase();
+          if (!text.includes(q)) return false;
+        }
+        return true;
+      });
+    }
 
-  useEffect(() => {
-    setSelectedYtChannel('all');
-    setSelectedScoreLeague('all');
-  }, [selectedSport]);
+    return base;
+  }, [
+    matches,
+    selectedSport,
+    selectedArenaLeague,
+    statusFilter,
+    searchQuery,
+    leagueFixtureMatches,
+  ]);
 
   const filteredHighlights = useMemo(() => {
-    return allHighlights.filter((h) => {
+    const base = allHighlights.filter((h) => {
       if (selectedSport !== 'all' && h.sport !== selectedSport) return false;
-      if (
-        selectedYtChannel !== 'all' &&
-        h.league !== selectedYtChannel
-      ) {
-        return false;
-      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         if (
@@ -757,7 +919,43 @@ export default function App() {
       }
       return true;
     });
-  }, [allHighlights, selectedSport, selectedYtChannel, searchQuery]);
+
+    if (selectedHighlightLeague === 'all') return base;
+
+    const leagueCfg = HIGHLIGHT_LEAGUES.find((l) => l.id === selectedHighlightLeague);
+    const channelMatchLower = leagueCfg?.channelMatch?.toLowerCase();
+    const leagueNameLower = leagueCfg?.name.toLowerCase() || '';
+
+    const matchedFromFeed = base.filter((h) => {
+      const hay = `${h.league || ''} ${h.title} ${h.description}`.toLowerCase();
+      if (channelMatchLower && hay.includes(channelMatchLower)) return true;
+      return leagueNameLower ? hay.includes(leagueNameLower.replace(' (epl)', '')) : false;
+    });
+
+    const fetchedForLeague = (leagueHighlightsMap[selectedHighlightLeague] || []).filter(
+      (h) => {
+        if (!searchQuery.trim()) return true;
+        return `${h.title} ${h.description}`
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase());
+      }
+    );
+
+    const seen = new Set<string>();
+    const merged: VideoHighlight[] = [];
+    for (const clip of [...fetchedForLeague, ...matchedFromFeed]) {
+      if (seen.has(clip.videoUrl)) continue;
+      seen.add(clip.videoUrl);
+      merged.push(clip);
+    }
+    return merged;
+  }, [
+    allHighlights,
+    selectedSport,
+    selectedHighlightLeague,
+    leagueHighlightsMap,
+    searchQuery,
+  ]);
 
   const activeScorePool = useMemo(
     () => (selectedScoreDate === todayDateStr ? matches : scoreDateMatches),
@@ -807,22 +1005,73 @@ export default function App() {
   const scoreLeaguesForDay = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const m of sectionFilteredScoreMatches) {
-      counts[m.league] = (counts[m.league] || 0) + 1;
+      const key = m.leagueId || m.league;
+      counts[key] = (counts[key] || 0) + 1;
     }
-    return Object.entries(counts).map(([name, count]) => ({ name, count }));
+    return counts;
   }, [sectionFilteredScoreMatches]);
+
+  const selectedLeagueDisplayName = useMemo(() => {
+    if (selectedScoreLeague === 'all') return '';
+    return (
+      availableLeaguesForSport.find((l) => l.id === selectedScoreLeague)?.name ||
+      selectedScoreLeague
+    );
+  }, [selectedScoreLeague, availableLeaguesForSport]);
 
   const scoreMatchesByLeague = useMemo(() => {
     const grouped: Record<string, LiveMatch[]> = {};
     for (const m of sectionFilteredScoreMatches) {
-      if (selectedScoreLeague !== 'all' && m.league !== selectedScoreLeague) continue;
+      if (
+        selectedScoreLeague !== 'all' &&
+        m.leagueId !== selectedScoreLeague &&
+        m.league !== selectedScoreLeague
+      ) {
+        continue;
+      }
       if (!grouped[m.league]) {
         grouped[m.league] = [];
       }
       grouped[m.league].push(m);
     }
+
+    // If user explicitly picked a league (e.g. EPL, LaLiga, NBA) that has no fixtures on this exact day, show its +/- 3d fixtures
+    if (
+      selectedScoreLeague !== 'all' &&
+      Object.keys(grouped).length === 0 &&
+      leagueFixtureMatches.length > 0
+    ) {
+      const fallback = leagueFixtureMatches.filter((m) => {
+        if (scoreSection === 'FAVORITES') return favoriteMatchIds.includes(m.id);
+        if (scoreSection === 'LIVE') return m.status === 'LIVE';
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          return `${m.homeTeam.name} ${m.awayTeam.name} ${m.league}`
+            .toLowerCase()
+            .includes(q);
+        }
+        return true;
+      });
+      if (fallback.length > 0) {
+        grouped[`${selectedLeagueDisplayName} • Matchweek Schedule & Results`] = fallback;
+      }
+    }
+
     return grouped;
-  }, [sectionFilteredScoreMatches, selectedScoreLeague]);
+  }, [
+    sectionFilteredScoreMatches,
+    selectedScoreLeague,
+    selectedLeagueDisplayName,
+    leagueFixtureMatches,
+    scoreSection,
+    favoriteMatchIds,
+    searchQuery,
+  ]);
+
+  const visibleScoreMatches = useMemo(
+    () => Object.values(scoreMatchesByLeague).flat(),
+    [scoreMatchesByLeague]
+  );
 
   const scoreQuickDays = useMemo(() => {
     const [ty, tm, td] = todayDateStr.split('-').map(Number);
@@ -977,19 +1226,19 @@ export default function App() {
     return items;
   }, [activeHomeStats, activeAwayStats, selectedMatch?.sport, matchSummary]);
 
-  // Keep Live Scores right-hand detail panel synced with the active sport/date selection
+  // Keep Live Scores right-hand detail panel synced with visible sport/date/league matches
   useEffect(() => {
     if (activeView !== 'scores') return;
-    if (sectionFilteredScoreMatches.length === 0) return;
+    if (visibleScoreMatches.length === 0) return;
     const stillVisible =
       selectedMatch &&
-      sectionFilteredScoreMatches.some((m) => m.id === selectedMatch.id);
+      visibleScoreMatches.some((m) => m.id === selectedMatch.id);
     if (!stillVisible) {
-      const nextMatch = sectionFilteredScoreMatches[0];
+      const nextMatch = visibleScoreMatches[0];
       setSelectedMatch(nextMatch);
       setScoreDetailTab(nextMatch.status === 'UPCOMING' ? 'predict' : 'events');
     }
-  }, [activeView, selectedMatch, sectionFilteredScoreMatches]);
+  }, [activeView, selectedMatch, visibleScoreMatches]);
 
   return (
     <div className="min-h-screen sporty-bg text-slate-100 flex flex-col">
@@ -1243,29 +1492,29 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Official YouTube Channel Pills Filtered by Selected Sport */}
+              {/* League / Competition Pills Filtered by Selected Sport */}
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
                 <button
-                  onClick={() => setSelectedYtChannel('all')}
+                  onClick={() => setSelectedHighlightLeague('all')}
                   className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
-                    selectedYtChannel === 'all'
+                    selectedHighlightLeague === 'all'
                       ? 'bg-emerald-600 text-white'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                   }`}
                 >
-                  All Official Channels ({availableYtChannelsForSport.length})
+                  All Leagues ({availableHighlightLeagues.length})
                 </button>
-                {availableYtChannelsForSport.map((ch) => (
+                {availableHighlightLeagues.map((lg) => (
                   <button
-                    key={ch.id}
-                    onClick={() => setSelectedYtChannel(ch.name)}
+                    key={lg.id}
+                    onClick={() => setSelectedHighlightLeague(lg.id)}
                     className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
-                      selectedYtChannel === ch.name
+                      selectedHighlightLeague === lg.id
                         ? 'bg-emerald-600 text-white'
                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
-                    ▶ {ch.name}
+                    ▶ {lg.name}
                   </button>
                 ))}
               </div>
@@ -1280,21 +1529,32 @@ export default function App() {
               </div>
             )}
 
-            {isLoadingHighlights && filteredHighlights.length === 0 ? (
+            {(isLoadingHighlights || isLoadingLeagueHighlights) &&
+            filteredHighlights.length === 0 ? (
               <div className="p-12 rounded-2xl bg-slate-900/90 flex justify-center">
                 <ArenaLoader size="md" label="Loading official HD match highlights..." />
               </div>
             ) : filteredHighlights.length === 0 ? (
               <div className="p-12 rounded-2xl bg-slate-900/90 text-center space-y-3">
                 <p className="text-sm font-semibold text-slate-200">
-                  No video highlights found for this sport filter.
+                  No video highlights found for this league or sport filter.
                 </p>
-                <button
-                  onClick={() => setSelectedSport('all')}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white cursor-pointer"
-                >
-                  Show All Sports Highlights
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {selectedHighlightLeague !== 'all' && (
+                    <button
+                      onClick={() => setSelectedHighlightLeague('all')}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white cursor-pointer"
+                    >
+                      Show All Leagues
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setSelectedSport('all')}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 cursor-pointer"
+                  >
+                    Show All Sports
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
@@ -1393,11 +1653,11 @@ export default function App() {
                   </p>
                 </div>
 
-                {/* Day / Date Selector Bar */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* Single-Row Horizontally Scrollable Day / Date Selector Bar */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full pb-0.5">
                   <button
                     onClick={() => stepScoreDate(-1)}
-                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer shrink-0"
                     title="Previous Day"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -1407,7 +1667,7 @@ export default function App() {
                     <button
                       key={qd.dateStr}
                       onClick={() => handleSelectScoreDate(qd.dateStr)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex flex-col items-center leading-tight ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex flex-col items-center leading-tight shrink-0 ${
                         selectedScoreDate === qd.dateStr
                           ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -1422,14 +1682,14 @@ export default function App() {
 
                   <button
                     onClick={() => stepScoreDate(1)}
-                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer shrink-0"
                     title="Next Day"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
 
                   <label
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 text-xs font-bold text-slate-200 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 text-xs font-bold text-slate-200 cursor-pointer shrink-0"
                     title="Pick any date"
                   >
                     <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1445,8 +1705,8 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Section Selector Pills */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              {/* Horizontally Scrollable Section Selector Pills */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full pt-1">
                 {(
                   [
                     { id: 'ALL', label: `All Matches (${scoreAllCount})`, show: true },
@@ -1472,7 +1732,7 @@ export default function App() {
                         setScoreSection(tab.id);
                         setSelectedScoreLeague('all');
                       }}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 whitespace-nowrap ${
                         scoreSection === tab.id
                           ? tab.id === 'LIVE'
                             ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
@@ -1485,41 +1745,48 @@ export default function App() {
                   ))}
               </div>
 
-              {/* League / Competition Filter Strip */}
-              {scoreLeaguesForDay.length > 1 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
-                  <button
-                    onClick={() => setSelectedScoreLeague('all')}
-                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer shrink-0 ${
-                      selectedScoreLeague === 'all'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    All Leagues ({sectionFilteredScoreMatches.length})
-                  </button>
-                  {scoreLeaguesForDay.map((lg) => (
+              {/* League / Competition Filter Strip (EPL, LaLiga, UCL, UEL, NBA, ATP, etc.) */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full pt-1">
+                <button
+                  onClick={() => setSelectedScoreLeague('all')}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer shrink-0 ${
+                    selectedScoreLeague === 'all'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  All Leagues ({sectionFilteredScoreMatches.length})
+                </button>
+                {availableLeaguesForSport.map((lg) => {
+                  const dayCount = scoreLeaguesForDay[lg.id] ?? 0;
+                  return (
                     <button
-                      key={lg.name}
-                      onClick={() => setSelectedScoreLeague(lg.name)}
+                      key={lg.id}
+                      onClick={() => setSelectedScoreLeague(lg.id)}
                       className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer shrink-0 ${
-                        selectedScoreLeague === lg.name
+                        selectedScoreLeague === lg.id
                           ? 'bg-emerald-600 text-white'
                           : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
                       }`}
                     >
-                      {lg.name} ({lg.count})
+                      {lg.shortName}
+                      {dayCount > 0 ? ` (${dayCount})` : ''}
                     </button>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </div>
 
-            {isLoadingScoreDate ? (
+            {(isLoadingScoreDate ||
+              (isLoadingLeagueFixtures && Object.keys(scoreMatchesByLeague).length === 0)) ? (
               <div className="p-12 rounded-2xl bg-slate-900/90 flex justify-center">
                 <ArenaLoader
                   size="md"
-                  label={`Loading matches for ${selectedScoreDateLabel}...`}
+                  label={
+                    selectedScoreLeague !== 'all'
+                      ? `Loading ${selectedLeagueDisplayName} fixtures...`
+                      : `Loading matches for ${selectedScoreDateLabel}...`
+                  }
                 />
               </div>
             ) : Object.keys(scoreMatchesByLeague).length === 0 ? (
@@ -1731,17 +1998,16 @@ export default function App() {
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleSelectMatch(m, false);
+                                      handleInspectScoreMatch(m);
                                     }}
                                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
-                                    title="Open in Full Match Arena & Stream Player"
+                                    title="Inspect Timeline, Stats, Lineups & Prediction"
                                   >
-                                    <Play className="w-3 h-3 fill-current" />
                                     {m.status === 'LIVE'
-                                      ? 'Watch'
+                                      ? 'Details'
                                       : m.status === 'FT'
-                                      ? 'Recap'
-                                      : 'Arena'}
+                                      ? 'Stats & Recap'
+                                      : 'Preview'}
                                   </button>
                                 </div>
                               </div>
@@ -1815,8 +2081,8 @@ export default function App() {
                   ))}
                 </div>
 
-                {/* Right Column: Sticky Match Details, Standard Timeline (19' Sub IN/OUT) & Predict vs H2H */}
-                <div className="lg:col-span-5 lg:sticky lg:top-28">
+                {/* Right Column: Sticky Desktop Match Details (Inline inside Live Scores) */}
+                <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-28">
                   {selectedMatch ? (
                     <MatchDetailPanel
                       match={selectedMatch}
@@ -1825,7 +2091,6 @@ export default function App() {
                       clips={matchClips}
                       activeTab={scoreDetailTab}
                       onTabChange={setScoreDetailTab}
-                      onOpenInArena={(m) => handleSelectMatch(m, false)}
                     />
                   ) : (
                     <div className="p-8 rounded-2xl bg-slate-900/90 text-center text-xs text-slate-400">
@@ -1833,6 +2098,21 @@ export default function App() {
                     </div>
                   )}
                 </div>
+
+                {/* Mobile Modal Sheet for Selected Match inside Live Scores */}
+                {isMobileScoreDetailOpen && selectedMatch && (
+                  <div className="lg:hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md overflow-y-auto p-3 sm:p-5">
+                    <MatchDetailPanel
+                      match={selectedMatch}
+                      summary={matchSummary}
+                      isLoadingSummary={isLoadingSummary}
+                      clips={matchClips}
+                      activeTab={scoreDetailTab}
+                      onTabChange={setScoreDetailTab}
+                      onClose={() => setIsMobileScoreDetailOpen(false)}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -1840,17 +2120,36 @@ export default function App() {
 
         {/* VIEW 3: DEDICATED FREE PLATFORMS DIRECTORY */}
         {activeView === 'platforms' && (
-          <WhereToWatchDirectory
-            selectedSport={selectedSport}
-            onPlayPlatformStream={handlePlayPlatformStream}
-            onSyncPublicIptv={handleSyncPublicIptv}
-            isSyncingIptv={isSyncingIptv}
-          />
+          <section className="space-y-5">
+            {activePlatformSlot && (
+              <div className="w-full">
+                <UniversalPlayer
+                  slot={activePlatformSlot}
+                  onClose={() => setActivePlatformSlot(null)}
+                />
+              </div>
+            )}
+            <WhereToWatchDirectory
+              selectedSport={selectedSport}
+              onPlayPlatformStream={handlePlayPlatformStream}
+              onSyncPublicIptv={handleSyncPublicIptv}
+              isSyncingIptv={isSyncingIptv}
+            />
+          </section>
         )}
 
         {/* VIEW 4: DEDICATED 24/7 SPORTS TV (IPTV) SECTION */}
         {activeView === 'iptv' && (
           <section className="space-y-5">
+            {activeIptvSlot && (
+              <div className="w-full">
+                <UniversalPlayer
+                  slot={activeIptvSlot}
+                  onClose={() => setActiveIptvSlot(null)}
+                />
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/90">
               <div>
                 <h2 className="text-lg font-extrabold text-white flex items-center gap-2">
@@ -1858,7 +2157,7 @@ export default function App() {
                   24/7 Free-to-Air Sports IPTV Channels ({filteredChannels.length})
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Click any channel to play immediately in the built-in HLS player or add to Multi-View
+                  Click any channel to play inline above in the built-in HLS player or add to Multi-View
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -1901,20 +2200,14 @@ export default function App() {
 
                   <div className="flex items-center gap-2 pt-2">
                     <button
-                      onClick={() => {
-                        handlePlayIptvChannel(ch, false);
-                        setActiveView('dashboard');
-                      }}
+                      onClick={() => handlePlayIptvChannel(ch, false)}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
                     >
                       <Play className="w-3 h-3 fill-current" />
                       Watch Channel
                     </button>
                     <button
-                      onClick={() => {
-                        handlePlayIptvChannel(ch, true);
-                        setActiveView('dashboard');
-                      }}
+                      onClick={() => handlePlayIptvChannel(ch, true)}
                       className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
                       title="Add to Multi-View Grid"
                     >
@@ -2804,10 +3097,45 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Horizontally Scrollable League Selector inside Live Arena */}
+                <div className="px-4 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  <button
+                    onClick={() => setSelectedArenaLeague('all')}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer shrink-0 ${
+                      selectedArenaLeague === 'all'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    All Leagues
+                  </button>
+                  {availableLeaguesForSport.map((lg) => (
+                    <button
+                      key={lg.id}
+                      onClick={() => setSelectedArenaLeague(lg.id)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer shrink-0 ${
+                        selectedArenaLeague === lg.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {lg.shortName}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="overflow-y-auto px-3 pb-3 space-y-2">
-                  {isLoadingMatches && matches.length === 0 ? (
+                  {(isLoadingMatches && matches.length === 0) ||
+                  (isLoadingLeagueFixtures && filteredMatches.length === 0) ? (
                     <div className="p-8 flex justify-center">
-                      <ArenaLoader size="md" label="Loading live matches..." />
+                      <ArenaLoader
+                        size="md"
+                        label={
+                          selectedArenaLeague !== 'all'
+                            ? `Loading ${availableLeaguesForSport.find((l) => l.id === selectedArenaLeague)?.name || selectedArenaLeague} fixtures...`
+                            : 'Loading live matches...'
+                        }
+                      />
                     </div>
                   ) : filteredMatches.length === 0 ? (
                     <div className="p-8 text-center space-y-3">

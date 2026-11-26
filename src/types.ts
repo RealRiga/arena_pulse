@@ -202,6 +202,7 @@ export interface LiveMatch {
   espnEventId?: string;
   summaryUrl?: string;
   sport: Exclude<SportCategory, 'all'>;
+  leagueId?: string;
   league: string;
   leagueLogo?: string;
   homeTeam: TeamInfo;
