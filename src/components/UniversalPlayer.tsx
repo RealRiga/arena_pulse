@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ExternalLink,
   Maximize2,
+  Minimize2,
   PictureInPicture2,
   Play,
   Radio,
@@ -49,7 +50,7 @@ export function detectStreamType(url: string, explicitType?: StreamPlatformType)
   if (ytMatch && ytMatch[1]) {
     return {
       resolvedType: 'youtube',
-      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`,
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0&fs=1&modestbranding=1`,
     };
   }
 
@@ -119,6 +120,26 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
   const [currentQuality, setCurrentQuality] = useState<number>(-1);
   const [retryCount, setRetryCount] = useState(0);
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
+  const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsNativeFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPseudoFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     setFallbackUrl(null);
@@ -265,22 +286,48 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
     }
   };
 
-  const toggleFullscreen = () => {
-    if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // ignore exit error
+      }
+      setIsPseudoFullscreen(false);
+      return;
     }
+
+    if (isPseudoFullscreen) {
+      setIsPseudoFullscreen(false);
+      return;
+    }
+
+    if (containerRef.current?.requestFullscreen) {
+      try {
+        await containerRef.current.requestFullscreen();
+        return;
+      } catch {
+        // Fallback to viewport-filling fullscreen when native fullscreen is blocked
+      }
+    }
+    setIsPseudoFullscreen(true);
   };
 
   return (
     <div
       ref={containerRef}
-      className="relative flex flex-col bg-slate-950 rounded-2xl overflow-hidden shadow-2xl group"
+      className={
+        isFullscreen
+          ? 'player-fullscreen fixed inset-0 z-50 w-screen h-screen flex flex-col bg-black rounded-none overflow-hidden shadow-2xl group'
+          : 'relative flex flex-col bg-slate-950 rounded-2xl overflow-hidden shadow-2xl group'
+      }
     >
       {/* Top Stream Header Bar */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900/95 text-xs">
+      <div
+        className={`flex items-center justify-between px-4 py-2.5 text-xs ${
+          isFullscreen ? 'bg-black/90 text-white' : 'bg-slate-900/95'
+        }`}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -339,7 +386,7 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
 
           <button
             onClick={() => setRetryCount((c) => c + 1)}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
             title="Reload Stream"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -349,7 +396,7 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
             href={slot.externalUrl || slot.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
             title="Open Source in New Tab"
           >
             <ExternalLink className="w-3.5 h-3.5" />
@@ -357,16 +404,20 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
 
           <button
             onClick={toggleFullscreen}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
-            title="Fullscreen"
+            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
           >
-            <Maximize2 className="w-3.5 h-3.5" />
+            {isFullscreen ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
           </button>
 
           {onClose && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition"
+              className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition cursor-pointer"
               title="Close Stream Slot"
             >
               <X className="w-3.5 h-3.5" />
@@ -377,9 +428,11 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
 
       {/* Main Video Surface */}
       <div
-        className={`relative w-full bg-black ${
-          isMultiView ? 'aspect-video' : 'aspect-video max-h-[72vh]'
-        }`}
+        className={
+          isFullscreen
+            ? 'relative flex-1 w-full h-full min-h-0 bg-black'
+            : 'relative w-full aspect-video bg-black'
+        }
       >
         {isLoading && !errorMsg && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-xs">
@@ -435,7 +488,7 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
             src={embedUrl}
             title={slot.title}
             className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
           />
         )}

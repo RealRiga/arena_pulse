@@ -100,11 +100,15 @@ export default function App() {
   const [isLoadingMatches, setIsLoadingMatches] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const hasInitializedStreamRef = useRef(false);
+  const matchesRef = useRef<LiveMatch[]>([]);
+  const finishedMatchIdsRef = useRef<Set<string>>(new Set());
 
   // Real Match Highlights & Goal Clips state
   const [allHighlights, setAllHighlights] = useState<VideoHighlight[]>([]);
   const [isLoadingHighlights, setIsLoadingHighlights] = useState(true);
+  const [highlightsUpdatedAt, setHighlightsUpdatedAt] = useState<string>('');
   const [selectedYtChannel, setSelectedYtChannel] = useState<string>('all');
+  const [activeHighlightSlot, setActiveHighlightSlot] = useState<ActiveStreamSlot | null>(null);
   const [matchClips, setMatchClips] = useState<VideoHighlight[]>([]);
   const [isLoadingMatchClips, setIsLoadingMatchClips] = useState(false);
 
@@ -159,7 +163,26 @@ export default function App() {
     }
   };
 
-  const refreshLiveMatches = async () => {
+  const loadGlobalHighlights = async (currentMatches?: LiveMatch[]) => {
+    setIsLoadingHighlights(true);
+    try {
+      const clips = await fetchAllVideoHighlights(currentMatches ?? matchesRef.current);
+      setAllHighlights(clips);
+      setHighlightsUpdatedAt(
+        new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+    } catch {
+      // ignore error
+    } finally {
+      setIsLoadingHighlights(false);
+    }
+  };
+
+  const refreshLiveMatches = async (): Promise<LiveMatch[]> => {
     setIsLoadingMatches(true);
     try {
       const {
@@ -167,6 +190,7 @@ export default function App() {
         lastUpdated: updatedTime,
       } = await fetchAllLiveMatches();
       setMatches(fetched);
+      matchesRef.current = fetched;
       setLastUpdated(updatedTime);
 
       setSelectedMatch((prev) => {
@@ -185,30 +209,78 @@ export default function App() {
           setStatusFilter('ALL');
         }
       }
+
+      // Detect newly finished matches (FT) after initial load and refresh highlights automatically
+      const currentFtIds = fetched.filter((m) => m.status === 'FT').map((m) => m.id);
+      const hasNewFinished =
+        finishedMatchIdsRef.current.size > 0 &&
+        currentFtIds.some((id) => !finishedMatchIdsRef.current.has(id));
+      for (const id of currentFtIds) {
+        finishedMatchIdsRef.current.add(id);
+      }
+      if (hasNewFinished) {
+        loadGlobalHighlights(fetched);
+      }
+
+      return fetched;
     } catch {
-      // Keep existing state on error
+      return matchesRef.current;
     } finally {
       setIsLoadingMatches(false);
     }
   };
 
-  const loadGlobalHighlights = async () => {
-    setIsLoadingHighlights(true);
-    try {
-      const clips = await fetchAllVideoHighlights();
-      setAllHighlights(clips);
-    } catch {
-      // ignore error
-    } finally {
-      setIsLoadingHighlights(false);
-    }
-  };
-
   useEffect(() => {
-    refreshLiveMatches();
-    loadGlobalHighlights();
-    const interval = setInterval(refreshLiveMatches, 30000);
-    return () => clearInterval(interval);
+    const init = async () => {
+      setIsLoadingMatches(true);
+      try {
+        const {
+          matches: fetched,
+          lastUpdated: updatedTime,
+        } = await fetchAllLiveMatches();
+        setMatches(fetched);
+        matchesRef.current = fetched;
+        finishedMatchIdsRef.current = new Set(
+          fetched.filter((m) => m.status === 'FT').map((m) => m.id)
+        );
+        setLastUpdated(updatedTime);
+
+        setSelectedMatch((prev) => {
+          if (prev) {
+            const updated = fetched.find((m) => m.id === prev.id);
+            if (updated) return updated;
+          }
+          const firstLive = fetched.find((m) => m.status === 'LIVE');
+          return firstLive || fetched[0] || null;
+        });
+
+        if (!hasInitializedStreamRef.current && fetched.length > 0) {
+          hasInitializedStreamRef.current = true;
+          const firstLive = fetched.find((m) => m.status === 'LIVE');
+          if (!firstLive) {
+            setStatusFilter('ALL');
+          }
+        }
+
+        // Load YouTube highlights with today's latest LIVE & FT matches prioritized at the very top
+        loadGlobalHighlights(fetched);
+      } catch {
+        loadGlobalHighlights([]);
+      } finally {
+        setIsLoadingMatches(false);
+      }
+    };
+
+    init();
+    const scoreInterval = setInterval(refreshLiveMatches, 30000);
+    const highlightsInterval = setInterval(
+      () => loadGlobalHighlights(matchesRef.current),
+      180000
+    );
+    return () => {
+      clearInterval(scoreInterval);
+      clearInterval(highlightsInterval);
+    };
   }, []);
 
   // Fetch match-specific video highlights whenever selectedMatch changes
@@ -244,17 +316,25 @@ export default function App() {
     addToMultiView = false
   ) => {
     const isYouTube = clip.videoUrl.includes('youtube.com') || clip.videoUrl.includes('youtu.be');
-    launchStreamInPlayer(
-      {
-        title: clip.title,
-        subtitle: `${clip.league || clip.sport.toUpperCase()}${
-          clip.matchTitle ? ` • ${clip.matchTitle}` : ''
-        }`,
-        url: clip.videoUrl,
-        type: isYouTube ? 'youtube' : 'video',
-      },
-      addToMultiView
-    );
+    const slotData: Omit<ActiveStreamSlot, 'id'> = {
+      title: clip.title,
+      subtitle: `${clip.league || clip.sport.toUpperCase()}${
+        clip.matchTitle ? ` • ${clip.matchTitle}` : ''
+      }`,
+      url: clip.videoUrl,
+      type: isYouTube ? 'youtube' : 'video',
+    };
+
+    if (!addToMultiView && activeView === 'highlights') {
+      setActiveHighlightSlot({
+        ...slotData,
+        id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    launchStreamInPlayer(slotData, addToMultiView);
     setActiveView('dashboard');
   };
 
@@ -719,9 +799,9 @@ export default function App() {
               </span>
             )}
             <button
-              onClick={() => {
-                refreshLiveMatches();
-                loadGlobalHighlights();
+              onClick={async () => {
+                const fresh = await refreshLiveMatches();
+                loadGlobalHighlights(fresh);
               }}
               disabled={isLoadingMatches}
               className="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 transition cursor-pointer"
@@ -766,10 +846,13 @@ export default function App() {
                   </div>
                   <p className="text-xs text-slate-400 mt-1">
                     Real match highlights streamed directly from verified official YouTube channels (CBS Sports Golazo, Sky Sports Premier League, LALIGA, Serie A, Bundesliga, NBA, FIBA, ATP Tour, Formula 1, UFC, and Esports).
+                    <span className="ml-2 font-semibold text-emerald-400">
+                      Auto-updates every 3m{highlightsUpdatedAt ? ` • Updated ${highlightsUpdatedAt}` : ''}
+                    </span>
                   </p>
                 </div>
                 <button
-                  onClick={loadGlobalHighlights}
+                  onClick={() => loadGlobalHighlights(matches)}
                   disabled={isLoadingHighlights}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-50"
                 >
@@ -807,6 +890,15 @@ export default function App() {
                 ))}
               </div>
             </div>
+
+            {activeHighlightSlot && (
+              <div className="w-full">
+                <UniversalPlayer
+                  slot={activeHighlightSlot}
+                  onClose={() => setActiveHighlightSlot(null)}
+                />
+              </div>
+            )}
 
             {isLoadingHighlights && filteredHighlights.length === 0 ? (
               <div className="p-12 text-center text-xs text-slate-400">
@@ -846,13 +938,25 @@ export default function App() {
                             <Play className="w-5 h-5 fill-current ml-0.5" />
                           </div>
                         </div>
-                        {clip.league && (
-                          <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-950/85 text-emerald-400">
-                            {clip.league}
+                        {clip.matchTitle ? (
+                          <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-rose-600 text-white shadow-md">
+                            ⚡ {clip.matchTitle}
                           </span>
+                        ) : (
+                          clip.league && (
+                            <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-950/85 text-emerald-400">
+                              {clip.league}
+                            </span>
+                          )
                         )}
                         {clip.displayDuration && (
-                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-black/80 text-white">
+                          <span
+                            className={`absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
+                              clip.displayDuration.includes('LIVE')
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-black/80 text-white'
+                            }`}
+                          >
                             {clip.displayDuration}
                           </span>
                         )}

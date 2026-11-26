@@ -119,8 +119,33 @@ html:not(.dark) .hover\:bg-slate-700:hover {
 }
 
 /* Text color remapping for high-contrast readability on white */
-html:not(.dark) .text-white:not(.bg-emerald-600 *):not(.bg-rose-600 *):not(.from-emerald-500 *) {
+html:not(.dark) .text-white:not(.bg-emerald-600 *):not(.bg-rose-600 *):not(.from-emerald-500 *):not(.bg-black *):not(.player-fullscreen *) {
   color: #0f172a;
+}
+
+/* Keep fullscreen player surface and header dark with crisp white controls even in light mode */
+html:not(.dark) .player-fullscreen {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+html:not(.dark) .player-fullscreen .bg-black\/90,
+html:not(.dark) .player-fullscreen .bg-slate-900\/95 {
+  background-color: rgba(0, 0, 0, 0.9) !important;
+  box-shadow: none !important;
+}
+html:not(.dark) .player-fullscreen .bg-slate-800\/80 {
+  background-color: rgba(30, 41, 59, 0.85) !important;
+}
+html:not(.dark) .player-fullscreen .hover\:bg-slate-700:hover {
+  background-color: rgba(51, 65, 85, 0.95) !important;
+}
+html:not(.dark) .player-fullscreen .text-slate-100,
+html:not(.dark) .player-fullscreen .text-slate-300,
+html:not(.dark) .player-fullscreen .text-white {
+  color: #ffffff !important;
+}
+html:not(.dark) .player-fullscreen .text-slate-400 {
+  color: #cbd5e1 !important;
 }
 
 /* Keep white text on solid accent buttons/badges */

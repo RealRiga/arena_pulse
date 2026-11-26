@@ -559,15 +559,42 @@ export async function fetchMatchSpecificHighlights(
     );
     if (res.ok) {
       const html = await res.text();
-      const regex =
-        /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"\}\]/g;
-      let m: RegExpExecArray | null;
-      while ((m = regex.exec(html)) !== null) {
-        const videoId = m[1];
-        const rawTitle = decodeYouTubeText(m[2]);
+      const chunks = html.split('"videoRenderer":{').slice(1);
+      for (const rawChunk of chunks) {
+        const chunk = rawChunk.slice(0, 8000);
+        const videoId = /"videoId":"([a-zA-Z0-9_-]{11})"/.exec(chunk)?.[1];
+        const rawTitle =
+          /"title":\{"runs":\[\{"text":"([^"]+)"\}/.exec(chunk)?.[1] ||
+          /"title":\{"simpleText":"([^"]+)"\}/.exec(chunk)?.[1];
+        const lengthText = /"lengthText":\{[^}]*"simpleText":"([0-9:]+)"/.exec(
+          chunk
+        )?.[1];
 
-        // Skip video game simulations (eFootball / PES / EAFC) so only real match broadcasts & highlights appear
-        if (/efootball|pes21|simulation|ea fc|fifa 2[0-9]/i.test(rawTitle)) {
+        if (!videoId || !rawTitle) continue;
+
+        const title = decodeYouTubeText(rawTitle);
+
+        // Reject vertical/Short clips (under 60s, /shorts/, reelWatchEndpoint, #shorts)
+        if (
+          chunk.includes('reelWatchEndpoint') ||
+          chunk.includes('/shorts/') ||
+          /#shorts?\b/i.test(title)
+        ) {
+          continue;
+        }
+        if (lengthText) {
+          const parts = lengthText.split(':').map(Number);
+          if (parts.length === 2 && parts[0] === 0) {
+            continue;
+          }
+        }
+
+        // Reject video game simulations (eFootball / PES / EA FC / FIFA)
+        if (
+          /efootball|pes\s*2[0-9]|simulation|ea\s*fc|fc\s*2[4-7]|fifa\s*2[0-9]/i.test(
+            title
+          )
+        ) {
           continue;
         }
 
@@ -575,11 +602,11 @@ export async function fetchMatchSpecificHighlights(
           seenVideoIds.add(videoId);
           results.push({
             id: `yt-match-${videoId}`,
-            title: rawTitle,
+            title,
             description: `${match.homeTeam.name} vs ${match.awayTeam.name} • YouTube Official Highlight`,
-            thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
             videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-            displayDuration: 'YouTube HD',
+            displayDuration: lengthText || 'YouTube HD',
             sport: match.sport,
             league: match.league,
             matchTitle: `${match.homeTeam.name} vs ${match.awayTeam.name}`,
@@ -596,8 +623,32 @@ export async function fetchMatchSpecificHighlights(
 }
 
 /**
+ * Returns true if a YouTube video title is a real match highlight or team vs team game recap
+ */
+function isMatchHighlightTitle(title: string): boolean {
+  return /\b(vs\.?|v\.|at|highlights?|goals?|extended|full game|recap|thriller|round \d+|matchday|md\d+)\b|\d+\s*-\s*\d+/i.test(
+    title
+  );
+}
+
+/**
+ * Formats an ISO timestamp into a clean relative time label (e.g. "18m ago", "2h ago")
+ */
+export function formatRelativeTime(isoDate?: string): string {
+  if (!isoDate) return 'Latest';
+  const diffMs = Date.now() - new Date(isoDate).getTime();
+  if (Number.isNaN(diffMs) || diffMs < 0) return 'Just now';
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) return `${Math.max(1, mins)}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+/**
  * Parses a YouTube channel's official Atom XML feed (`https://www.youtube.com/feeds/videos.xml?channel_id=...`)
- * into playable YouTube VideoHighlight entries.
+ * into playable YouTube VideoHighlight entries, filtering out YouTube Shorts and prioritizing real match highlights.
  */
 async function fetchYouTubeChannelFeed(
   channel: OfficialYouTubeChannel
@@ -612,35 +663,43 @@ async function fetchYouTubeChannelFeed(
     const parser = new DOMParser();
     const doc = parser.parseFromString(xmlText, 'text/xml');
     const entries = Array.from(doc.getElementsByTagName('entry'));
-    const highlights: VideoHighlight[] = [];
+    const fullVideos: VideoHighlight[] = [];
 
-    for (const entry of entries.slice(0, 6)) {
+    for (const entry of entries) {
       const videoId =
         entry.getElementsByTagName('yt:videoId')[0]?.textContent ||
         entry.getElementsByTagName('videoId')[0]?.textContent ||
         '';
       if (!videoId) continue;
 
+      const linkEl = entry.getElementsByTagName('link')[0];
+      const href = linkEl?.getAttribute('href') || '';
       const title =
         entry.getElementsByTagName('title')[0]?.textContent ||
         `${channel.name} Highlight`;
+
+      // Strictly exclude all YouTube Shorts
+      if (href.includes('/shorts/') || /#shorts?\b/i.test(title)) {
+        continue;
+      }
+
       const published =
         entry.getElementsByTagName('published')[0]?.textContent || '';
 
-      highlights.push({
+      fullVideos.push({
         id: `yt-ch-${channel.id}-${videoId}`,
         title,
-        description: `${channel.name} (${channel.handle}) • Official YouTube Channel`,
-        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        description: `${channel.name} (${channel.handle}) • ${formatRelativeTime(published)}`,
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
         videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        displayDuration: 'YouTube HD',
+        displayDuration: formatRelativeTime(published),
         publishedAt: published,
         sport: channel.sport,
         league: channel.name,
       });
     }
 
-    return highlights;
+    return fullVideos.slice(0, 10);
   } catch {
     // Fallback to rss2json if running outside Vite dev server proxy
     try {
@@ -652,24 +711,32 @@ async function fetchYouTubeChannelFeed(
       );
       if (!res.ok) return [];
       const data = await res.json();
-      return (data.items || []).slice(0, 5).map((item: any) => {
-        const vidMatch = String(item.link || '').match(
-          /(?:v=|shorts\/)([a-zA-Z0-9_-]{11})/
-        );
-        const videoId = vidMatch?.[1] || '';
-        return {
-          id: `yt-rss-${channel.id}-${videoId}`,
-          title: decodeYouTubeText(item.title || channel.name),
-          description: `${channel.name} (${channel.handle}) • Official YouTube Channel`,
-          thumbnail:
-            item.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-          videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-          displayDuration: 'YouTube HD',
-          publishedAt: item.pubDate,
-          sport: channel.sport,
-          league: channel.name,
-        };
+      const items = (data.items || []).filter((it: any) => {
+        const link = String(it.link || '');
+        const title = String(it.title || '');
+        return !link.includes('/shorts/') && !/#shorts?\b/i.test(title);
       });
+      return items
+        .slice(0, 10)
+        .map((item: any) => {
+          const vidMatch = String(item.link || '').match(
+            /(?:v=|shorts\/)([a-zA-Z0-9_-]{11})/
+          );
+          const videoId = vidMatch?.[1] || '';
+          if (!videoId) return null;
+          return {
+            id: `yt-rss-${channel.id}-${videoId}`,
+            title: decodeYouTubeText(item.title || channel.name),
+            description: `${channel.name} (${channel.handle}) • ${formatRelativeTime(item.pubDate)}`,
+            thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+            videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
+            displayDuration: formatRelativeTime(item.pubDate),
+            publishedAt: item.pubDate,
+            sport: channel.sport,
+            league: channel.name,
+          };
+        })
+        .filter((v: VideoHighlight | null): v is VideoHighlight => v !== null);
     } catch {
       return [];
     }
@@ -677,35 +744,77 @@ async function fetchYouTubeChannelFeed(
 }
 
 /**
- * Fetches latest real YouTube videos from verified official sports YouTube channels
- * across all sport categories (CBS Sports Golazo, Sky Sports Premier League, LaLiga, Serie A,
- * Bundesliga, NBA, FIBA, ATP Tour, WTA, Formula 1, UFC, LoL Esports, ESL Counter-Strike).
+ * Fetches latest real YouTube match highlights across all sport categories,
+ * placing today's LIVE & just-finished (FT) match highlights and full match recaps at the very top.
  */
-export async function fetchAllVideoHighlights(): Promise<VideoHighlight[]> {
-  const results = await Promise.allSettled(
-    OFFICIAL_YOUTUBE_SPORTS_CHANNELS.map((ch) => fetchYouTubeChannelFeed(ch))
-  );
+export async function fetchAllVideoHighlights(
+  activeMatches: LiveMatch[] = []
+): Promise<VideoHighlight[]> {
+  // 1. Fetch top YouTube highlight for today's active LIVE and just-finished FT matches so latest matches appear at the very top
+  const priorityMatches = activeMatches
+    .filter((m) => m.status === 'LIVE' || m.status === 'FT')
+    .slice(0, 6);
 
-  const allHighlights: VideoHighlight[] = [];
+  const [matchClipResults, channelResults] = await Promise.all([
+    Promise.allSettled(
+      priorityMatches.map(async (m) => {
+        const clips = await fetchMatchSpecificHighlights(m);
+        if (clips.length === 0) return null;
+        const top = clips[0];
+        return {
+          ...top,
+          displayDuration:
+            m.status === 'LIVE' ? `● LIVE (${m.statusDetail})` : 'TODAY • FT',
+          publishedAt: new Date().toISOString(),
+          matchTitle: `${m.homeTeam.name} ${m.homeTeam.score} - ${m.awayTeam.score} ${m.awayTeam.name}`,
+          description: `${m.homeTeam.name} ${m.homeTeam.score} : ${m.awayTeam.score} ${m.awayTeam.name} • ${m.league}`,
+        } as VideoHighlight;
+      })
+    ),
+    Promise.allSettled(
+      OFFICIAL_YOUTUBE_SPORTS_CHANNELS.map((ch) => fetchYouTubeChannelFeed(ch))
+    ),
+  ]);
+
+  const latestMatchHighlights: VideoHighlight[] = [];
   const seenUrls = new Set<string>();
 
-  for (const r of results) {
+  for (const r of matchClipResults) {
+    if (r.status === 'fulfilled' && r.value && !seenUrls.has(r.value.videoUrl)) {
+      seenUrls.add(r.value.videoUrl);
+      latestMatchHighlights.push(r.value);
+    }
+  }
+
+  const channelHighlights: VideoHighlight[] = [];
+  for (const r of channelResults) {
     if (r.status === 'fulfilled') {
       for (const h of r.value) {
         if (!seenUrls.has(h.videoUrl)) {
           seenUrls.add(h.videoUrl);
-          allHighlights.push(h);
+          channelHighlights.push(h);
         }
       }
     }
   }
 
-  // Sort newest first by publishedAt date
-  allHighlights.sort((a, b) => {
+  // Sort channel videos so actual match highlights ("Team A vs Team B", "Highlights", scorelines) come first, ordered newest first by publishedAt
+  channelHighlights.sort((a, b) => {
+    const aIsMatch = isMatchHighlightTitle(a.title) ? 1 : 0;
+    const bIsMatch = isMatchHighlightTitle(b.title) ? 1 : 0;
     const tA = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
     const tB = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+
+    // Group recent match highlights from the last 48 hours at the very top
+    const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
+    const aRecentMatch = aIsMatch && tA >= fortyEightHoursAgo ? 1 : 0;
+    const bRecentMatch = bIsMatch && tB >= fortyEightHoursAgo ? 1 : 0;
+
+    if (aRecentMatch !== bRecentMatch) {
+      return bRecentMatch - aRecentMatch;
+    }
     return tB - tA;
   });
 
-  return allHighlights;
+  return [...latestMatchHighlights, ...channelHighlights];
 }
