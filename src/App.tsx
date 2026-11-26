@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Film,
   Flame,
@@ -14,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   Sun,
   Trophy,
   Tv,
@@ -24,6 +28,7 @@ import {
   FreePlatformEntry,
   IPTVChannel,
   LiveMatch,
+  MatchSummaryDetails,
   SportCategory,
   StreamSource,
   VideoHighlight,
@@ -33,6 +38,9 @@ import {
   fetchAllLiveMatches,
   fetchAllVideoHighlights,
   fetchMatchSpecificHighlights,
+  fetchMatchSummary,
+  fetchMatchesForLocalDate,
+  toInputDateValue,
 } from './services/sportsApi';
 import {
   fetchIptvOrgSportsPlaylist,
@@ -40,19 +48,27 @@ import {
   loadSavedCustomChannels,
   saveCustomChannels,
 } from './services/iptvService';
+import { ArenaLoader } from './components/ArenaLoader';
 import { ActiveStreamSlot, UniversalPlayer } from './components/UniversalPlayer';
 import { LivePitchTracker } from './components/LivePitchTracker';
+import { MatchLiveChat } from './components/MatchLiveChat';
+import {
+  MatchDetailPanel,
+  PredictAndH2HSection,
+  ScoreDetailTab,
+  StandardMatchTimeline,
+} from './components/MatchDetailPanel';
 import { PlaylistModal } from './components/PlaylistModal';
 import { WhereToWatchDirectory } from './components/WhereToWatchDirectory';
 
 const SPORT_TABS: { id: SportCategory; label: string }[] = [
-  { id: 'all', label: 'All Sports' },
   { id: 'football', label: '⚽ Football' },
   { id: 'basketball', label: '🏀 Basketball' },
   { id: 'tennis', label: '🎾 Tennis' },
   { id: 'motorsport', label: '🏎️ Motorsport' },
   { id: 'combat', label: '🥊 MMA / UFC' },
   { id: 'esports', label: '🎮 Esports' },
+  { id: 'all', label: '🌐 All Sports' },
 ];
 
 export default function App() {
@@ -78,7 +94,7 @@ export default function App() {
     }
   }, [theme]);
 
-  const [selectedSport, setSelectedSport] = useState<SportCategory>('all');
+  const [selectedSport, setSelectedSport] = useState<SportCategory>('football');
   const [statusFilter, setStatusFilter] = useState<'LIVE' | 'UPCOMING' | 'FT' | 'ALL'>('LIVE');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -92,8 +108,14 @@ export default function App() {
 
   // Exclusive Match Center sub-tab under the player so contents don't stack
   const [matchDetailTab, setMatchDetailTab] = useState<
-    'clips' | 'events' | 'stats' | 'servers'
-  >('clips');
+    'events' | 'lineups' | 'stats' | 'predict' | 'chat' | 'clips' | 'servers'
+  >('events');
+  const [scoreDetailTab, setScoreDetailTab] = useState<ScoreDetailTab>('events');
+  const [timelineFilter, setTimelineFilter] = useState<
+    'all' | 'goals' | 'subs' | 'cards' | 'fouls'
+  >('all');
+  const [matchSummary, setMatchSummary] = useState<MatchSummaryDetails | null>(null);
+  const [isLoadingSummary, setIsLoadingSummary] = useState(false);
 
   const [matches, setMatches] = useState<LiveMatch[]>([]);
   const [selectedMatch, setSelectedMatch] = useState<LiveMatch | null>(null);
@@ -102,6 +124,91 @@ export default function App() {
   const hasInitializedStreamRef = useRef(false);
   const matchesRef = useRef<LiveMatch[]>([]);
   const finishedMatchIdsRef = useRef<Set<string>>(new Set());
+
+  // Live Scores view selectors (date, section, league, favorites)
+  const todayDateStr = toInputDateValue(new Date());
+  const [selectedScoreDate, setSelectedScoreDate] = useState<string>(todayDateStr);
+  const [scoreDateMatches, setScoreDateMatches] = useState<LiveMatch[]>([]);
+  const [isLoadingScoreDate, setIsLoadingScoreDate] = useState<boolean>(false);
+  const [scoreSection, setScoreSection] = useState<
+    'ALL' | 'LIVE' | 'FT' | 'UPCOMING' | 'FAVORITES'
+  >('ALL');
+  const [selectedScoreLeague, setSelectedScoreLeague] = useState<string>('all');
+  const [favoriteMatchIds, setFavoriteMatchIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('arenapulse_favorite_matches');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+  const dateMatchesCacheRef = useRef<Record<string, LiveMatch[]>>({});
+
+  const toggleFavoriteMatch = (matchId: string) => {
+    setFavoriteMatchIds((prev) => {
+      const next = prev.includes(matchId)
+        ? prev.filter((id) => id !== matchId)
+        : [...prev, matchId];
+      try {
+        localStorage.setItem('arenapulse_favorite_matches', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleSelectScoreDate = (nextDateStr: string) => {
+    setSelectedScoreDate(nextDateStr);
+    setSelectedScoreLeague('all');
+    if (nextDateStr < todayDateStr) {
+      setScoreSection('ALL');
+    } else if (nextDateStr > todayDateStr) {
+      setScoreSection('UPCOMING');
+    } else if (scoreSection === 'FT' || scoreSection === 'UPCOMING') {
+      setScoreSection('ALL');
+    }
+  };
+
+  const stepScoreDate = (deltaDays: number) => {
+    const [y, m, d] = selectedScoreDate.split('-').map(Number);
+    const next = new Date(y, m - 1, d + deltaDays);
+    handleSelectScoreDate(toInputDateValue(next));
+  };
+
+  useEffect(() => {
+    if (selectedScoreDate === todayDateStr) {
+      setIsLoadingScoreDate(false);
+      return;
+    }
+
+    const cached = dateMatchesCacheRef.current[selectedScoreDate];
+    if (cached) {
+      setScoreDateMatches(cached);
+      setIsLoadingScoreDate(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingScoreDate(true);
+    fetchMatchesForLocalDate(selectedScoreDate)
+      .then(({ matches: fetched }) => {
+        if (cancelled) return;
+        dateMatchesCacheRef.current[selectedScoreDate] = fetched;
+        setScoreDateMatches(fetched);
+      })
+      .catch(() => {
+        if (!cancelled) setScoreDateMatches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingScoreDate(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedScoreDate, todayDateStr]);
 
   // Real Match Highlights & Goal Clips state
   const [allHighlights, setAllHighlights] = useState<VideoHighlight[]>([]);
@@ -196,10 +303,14 @@ export default function App() {
       setSelectedMatch((prev) => {
         if (prev) {
           const updated = fetched.find((m) => m.id === prev.id);
-          if (updated) return updated;
+          return updated || prev;
         }
+        const firstFootballLive = fetched.find(
+          (m) => m.sport === 'football' && m.status === 'LIVE'
+        );
+        const firstFootball = fetched.find((m) => m.sport === 'football');
         const firstLive = fetched.find((m) => m.status === 'LIVE');
-        return firstLive || fetched[0] || null;
+        return firstFootballLive || firstFootball || firstLive || fetched[0] || null;
       });
 
       if (!hasInitializedStreamRef.current && fetched.length > 0) {
@@ -248,16 +359,22 @@ export default function App() {
         setSelectedMatch((prev) => {
           if (prev) {
             const updated = fetched.find((m) => m.id === prev.id);
-            if (updated) return updated;
+            return updated || prev;
           }
+          const firstFootballLive = fetched.find(
+            (m) => m.sport === 'football' && m.status === 'LIVE'
+          );
+          const firstFootball = fetched.find((m) => m.sport === 'football');
           const firstLive = fetched.find((m) => m.status === 'LIVE');
-          return firstLive || fetched[0] || null;
+          return firstFootballLive || firstFootball || firstLive || fetched[0] || null;
         });
 
         if (!hasInitializedStreamRef.current && fetched.length > 0) {
           hasInitializedStreamRef.current = true;
-          const firstLive = fetched.find((m) => m.status === 'LIVE');
-          if (!firstLive) {
+          const firstFootballLive = fetched.find(
+            (m) => m.sport === 'football' && m.status === 'LIVE'
+          );
+          if (!firstFootballLive) {
             setStatusFilter('ALL');
           }
         }
@@ -283,14 +400,18 @@ export default function App() {
     };
   }, []);
 
-  // Fetch match-specific video highlights whenever selectedMatch changes
+  // Fetch match-specific video highlights and rich match summary (goals+assists, subs, cards, fouls, lineups, form)
   useEffect(() => {
     if (!selectedMatch) {
       setMatchClips([]);
+      setMatchSummary(null);
       return;
     }
 
     let cancelled = false;
+    setMatchSummary(null);
+    setTimelineFilter('all');
+
     const loadClipsForMatch = async () => {
       setIsLoadingMatchClips(true);
       try {
@@ -305,11 +426,33 @@ export default function App() {
       }
     };
 
+    const loadSummaryForMatch = async (silent = false) => {
+      if (!silent) setIsLoadingSummary(true);
+      try {
+        const summary = await fetchMatchSummary(selectedMatch);
+        if (!cancelled) {
+          setMatchSummary(summary);
+        }
+      } catch {
+        if (!cancelled && !silent) setMatchSummary(null);
+      } finally {
+        if (!cancelled && !silent) setIsLoadingSummary(false);
+      }
+    };
+
     loadClipsForMatch();
+    loadSummaryForMatch(false);
+
+    const summaryInterval =
+      selectedMatch.status === 'LIVE'
+        ? setInterval(() => loadSummaryForMatch(true), 30000)
+        : null;
+
     return () => {
       cancelled = true;
+      if (summaryInterval) clearInterval(summaryInterval);
     };
-  }, [selectedMatch?.id]);
+  }, [selectedMatch?.id, selectedMatch?.status]);
 
   const handlePlayVideoHighlight = (
     clip: VideoHighlight,
@@ -338,9 +481,35 @@ export default function App() {
     setActiveView('dashboard');
   };
 
-  const handleSelectMatch = async (match: LiveMatch, addToMultiView = false) => {
+  const handleInspectScoreMatch = (match: LiveMatch) => {
+    setSelectedMatch(match);
+    setScoreDetailTab(match.status === 'UPCOMING' ? 'predict' : 'events');
+  };
+
+  const handleSelectMatch = async (
+    match: LiveMatch,
+    addToMultiView = false,
+    preferredTab?:
+      | 'events'
+      | 'lineups'
+      | 'stats'
+      | 'predict'
+      | 'chat'
+      | 'clips'
+      | 'servers'
+  ) => {
     setSelectedMatch(match);
     setActiveView('dashboard');
+
+    const smartTab =
+      preferredTab ??
+      (match.status === 'FT'
+        ? 'stats'
+        : match.status === 'UPCOMING'
+        ? 'predict'
+        : 'events');
+    setMatchDetailTab(smartTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     setIsLoadingMatchClips(true);
     try {
@@ -352,7 +521,6 @@ export default function App() {
         const isYouTube =
           topClip.videoUrl.includes('youtube.com') ||
           topClip.videoUrl.includes('youtu.be');
-        setMatchDetailTab('clips');
         launchStreamInPlayer(
           {
             title: `${match.homeTeam.name} vs ${match.awayTeam.name} — ${topClip.title}`,
@@ -565,6 +733,7 @@ export default function App() {
 
   useEffect(() => {
     setSelectedYtChannel('all');
+    setSelectedScoreLeague('all');
   }, [selectedSport]);
 
   const filteredHighlights = useMemo(() => {
@@ -590,16 +759,102 @@ export default function App() {
     });
   }, [allHighlights, selectedSport, selectedYtChannel, searchQuery]);
 
-  const matchesByLeague = useMemo(() => {
+  const activeScorePool = useMemo(
+    () => (selectedScoreDate === todayDateStr ? matches : scoreDateMatches),
+    [selectedScoreDate, todayDateStr, matches, scoreDateMatches]
+  );
+
+  const sportScopedScoreMatches = useMemo(() => {
+    return activeScorePool.filter((m) => {
+      if (selectedSport !== 'all' && m.sport !== selectedSport) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const text = `${m.homeTeam.name} ${m.awayTeam.name} ${m.league} ${m.sport}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activeScorePool, selectedSport, searchQuery]);
+
+  const scoreAllCount = sportScopedScoreMatches.length;
+  const scoreLiveCount = useMemo(
+    () => sportScopedScoreMatches.filter((m) => m.status === 'LIVE').length,
+    [sportScopedScoreMatches]
+  );
+  const scoreFtCount = useMemo(
+    () => sportScopedScoreMatches.filter((m) => m.status === 'FT').length,
+    [sportScopedScoreMatches]
+  );
+  const scoreUpcomingCount = useMemo(
+    () => sportScopedScoreMatches.filter((m) => m.status === 'UPCOMING').length,
+    [sportScopedScoreMatches]
+  );
+  const scoreFavCount = useMemo(
+    () => sportScopedScoreMatches.filter((m) => favoriteMatchIds.includes(m.id)).length,
+    [sportScopedScoreMatches, favoriteMatchIds]
+  );
+
+  const sectionFilteredScoreMatches = useMemo(() => {
+    return sportScopedScoreMatches.filter((m) => {
+      if (scoreSection === 'LIVE') return m.status === 'LIVE';
+      if (scoreSection === 'FT') return m.status === 'FT';
+      if (scoreSection === 'UPCOMING') return m.status === 'UPCOMING';
+      if (scoreSection === 'FAVORITES') return favoriteMatchIds.includes(m.id);
+      return true;
+    });
+  }, [sportScopedScoreMatches, scoreSection, favoriteMatchIds]);
+
+  const scoreLeaguesForDay = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const m of sectionFilteredScoreMatches) {
+      counts[m.league] = (counts[m.league] || 0) + 1;
+    }
+    return Object.entries(counts).map(([name, count]) => ({ name, count }));
+  }, [sectionFilteredScoreMatches]);
+
+  const scoreMatchesByLeague = useMemo(() => {
     const grouped: Record<string, LiveMatch[]> = {};
-    for (const m of filteredMatches) {
+    for (const m of sectionFilteredScoreMatches) {
+      if (selectedScoreLeague !== 'all' && m.league !== selectedScoreLeague) continue;
       if (!grouped[m.league]) {
         grouped[m.league] = [];
       }
       grouped[m.league].push(m);
     }
     return grouped;
-  }, [filteredMatches]);
+  }, [sectionFilteredScoreMatches, selectedScoreLeague]);
+
+  const scoreQuickDays = useMemo(() => {
+    const [ty, tm, td] = todayDateStr.split('-').map(Number);
+    const offsets = [
+      { delta: -2, label: '2 Days Ago' },
+      { delta: -1, label: 'Yesterday' },
+      { delta: 0, label: 'Today' },
+      { delta: 1, label: 'Tomorrow' },
+      { delta: 2, label: '+2 Days' },
+    ];
+    return offsets.map(({ delta, label }) => {
+      const dt = new Date(ty, tm - 1, td + delta);
+      return {
+        dateStr: toInputDateValue(dt),
+        label,
+        sublabel: dt.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }),
+      };
+    });
+  }, [todayDateStr]);
+
+  const selectedScoreDateLabel = useMemo(() => {
+    const [y, m, d] = selectedScoreDate.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    const formatted = dt.toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const matchQuick = scoreQuickDays.find((q) => q.dateStr === selectedScoreDate);
+    return matchQuick ? `${matchQuick.label} • ${formatted}` : formatted;
+  }, [selectedScoreDate, scoreQuickDays]);
 
   const filteredChannels = useMemo(() => {
     return channels.filter((ch) => {
@@ -624,6 +879,117 @@ export default function App() {
     () => matches.filter((m) => m.status === 'LIVE').length,
     [matches]
   );
+
+  const activeKeyEvents = useMemo(() => {
+    if (matchSummary?.keyEvents && matchSummary.keyEvents.length > 0) {
+      return matchSummary.keyEvents;
+    }
+    return selectedMatch?.keyEvents || [];
+  }, [matchSummary, selectedMatch]);
+
+  const activeHomeStats = useMemo(() => {
+    if (matchSummary?.homeStats && matchSummary.homeStats.length > 0) {
+      return matchSummary.homeStats;
+    }
+    return selectedMatch?.homeTeam.stats || [];
+  }, [matchSummary, selectedMatch]);
+
+  const activeAwayStats = useMemo(() => {
+    if (matchSummary?.awayStats && matchSummary.awayStats.length > 0) {
+      return matchSummary.awayStats;
+    }
+    return selectedMatch?.awayTeam.stats || [];
+  }, [matchSummary, selectedMatch]);
+
+  const activeHomeLinescores = useMemo(() => {
+    if (selectedMatch?.homeTeam.linescores && selectedMatch.homeTeam.linescores.length > 0) {
+      return selectedMatch.homeTeam.linescores;
+    }
+    return matchSummary?.homeLinescores || [];
+  }, [selectedMatch, matchSummary]);
+
+  const activeAwayLinescores = useMemo(() => {
+    if (selectedMatch?.awayTeam.linescores && selectedMatch.awayTeam.linescores.length > 0) {
+      return selectedMatch.awayTeam.linescores;
+    }
+    return matchSummary?.awayLinescores || [];
+  }, [selectedMatch, matchSummary]);
+
+  const rosterPlayerCount = useMemo(() => {
+    const h =
+      (matchSummary?.homeRoster?.starters.length || 0) +
+      (matchSummary?.homeRoster?.subs.length || 0);
+    const a =
+      (matchSummary?.awayRoster?.starters.length || 0) +
+      (matchSummary?.awayRoster?.subs.length || 0);
+    return h + a;
+  }, [matchSummary]);
+
+  const quickStatPills = useMemo(() => {
+    const findPair = (statNames: string[], label: string, targetTab: 'stats' | 'lineups' = 'stats') => {
+      const h = activeHomeStats.find((s) => statNames.includes(s.name));
+      const a = activeAwayStats.find((s) => statNames.includes(s.name));
+      if (!h && !a) return null;
+      return {
+        label,
+        value: `${h?.value ?? '-'} — ${a?.value ?? '-'}`,
+        targetTab,
+      };
+    };
+
+    const items: { label: string; value: string; targetTab: 'stats' | 'lineups' }[] = [];
+    if (selectedMatch?.sport === 'football') {
+      const poss = findPair(['possessionPct'], 'Possession');
+      const shots = findPair(['totalShots'], 'Shots');
+      const sot = findPair(['shotsOnTarget'], 'On Target');
+      const fouls = findPair(['foulsCommitted'], 'Fouls');
+      const corners = findPair(['wonCorners'], 'Corners');
+      const cards = findPair(['yellowCards'], 'Yellow Cards');
+      for (const x of [poss, shots, sot, fouls, corners, cards]) {
+        if (x) items.push(x);
+      }
+      if (matchSummary?.homeRoster?.formation || matchSummary?.awayRoster?.formation) {
+        items.push({
+          label: 'Formations',
+          value: `${matchSummary.homeRoster?.formation || '?'} vs ${matchSummary.awayRoster?.formation || '?'}`,
+          targetTab: 'lineups',
+        });
+      }
+    } else if (selectedMatch?.sport === 'basketball') {
+      const fg = findPair(['fieldGoalPct'], 'FG %');
+      const tp = findPair(['threePointFieldGoalPct'], '3PT %');
+      const reb = findPair(['totalRebounds', 'rebounds'], 'Rebounds');
+      const ast = findPair(['assists'], 'Assists');
+      const fouls = findPair(['fouls'], 'Fouls');
+      for (const x of [fg, tp, reb, ast, fouls]) {
+        if (x) items.push(x);
+      }
+    } else {
+      for (const st of activeHomeStats.slice(0, 4)) {
+        const a = activeAwayStats.find((x) => x.name === st.name);
+        items.push({
+          label: st.label,
+          value: `${st.value} — ${a?.value ?? '-'}`,
+          targetTab: 'stats',
+        });
+      }
+    }
+    return items;
+  }, [activeHomeStats, activeAwayStats, selectedMatch?.sport, matchSummary]);
+
+  // Keep Live Scores right-hand detail panel synced with the active sport/date selection
+  useEffect(() => {
+    if (activeView !== 'scores') return;
+    if (sectionFilteredScoreMatches.length === 0) return;
+    const stillVisible =
+      selectedMatch &&
+      sectionFilteredScoreMatches.some((m) => m.id === selectedMatch.id);
+    if (!stillVisible) {
+      const nextMatch = sectionFilteredScoreMatches[0];
+      setSelectedMatch(nextMatch);
+      setScoreDetailTab(nextMatch.status === 'UPCOMING' ? 'predict' : 'events');
+    }
+  }, [activeView, selectedMatch, sectionFilteredScoreMatches]);
 
   return (
     <div className="min-h-screen sporty-bg text-slate-100 flex flex-col">
@@ -802,8 +1168,18 @@ export default function App() {
               onClick={async () => {
                 const fresh = await refreshLiveMatches();
                 loadGlobalHighlights(fresh);
+                if (activeView === 'scores' && selectedScoreDate !== todayDateStr) {
+                  delete dateMatchesCacheRef.current[selectedScoreDate];
+                  setIsLoadingScoreDate(true);
+                  fetchMatchesForLocalDate(selectedScoreDate)
+                    .then(({ matches: dayFetched }) => {
+                      dateMatchesCacheRef.current[selectedScoreDate] = dayFetched;
+                      setScoreDateMatches(dayFetched);
+                    })
+                    .finally(() => setIsLoadingScoreDate(false));
+                }
               }}
-              disabled={isLoadingMatches}
+              disabled={isLoadingMatches || isLoadingScoreDate}
               className="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 transition cursor-pointer"
               title="Refresh Real-Time Scores & Highlights"
             >
@@ -856,10 +1232,14 @@ export default function App() {
                   disabled={isLoadingHighlights}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${isLoadingHighlights ? 'animate-spin' : ''}`}
-                  />
-                  Refresh YouTube Feeds
+                  {isLoadingHighlights ? (
+                    <ArenaLoader inline label="Refreshing..." />
+                  ) : (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Refresh YouTube Feeds</span>
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -901,8 +1281,8 @@ export default function App() {
             )}
 
             {isLoadingHighlights && filteredHighlights.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-400">
-                Loading official HD match highlights...
+              <div className="p-12 rounded-2xl bg-slate-900/90 flex justify-center">
+                <ArenaLoader size="md" label="Loading official HD match highlights..." />
               </div>
             ) : filteredHighlights.length === 0 ? (
               <div className="p-12 rounded-2xl bg-slate-900/90 text-center space-y-3">
@@ -998,201 +1378,461 @@ export default function App() {
         {/* VIEW 2: DEDICATED LIVE SCORES & MATCH CENTER SECTION */}
         {activeView === 'scores' && (
           <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/90">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Activity className="w-5 h-5 text-emerald-400" />
-                  <h2 className="text-lg font-extrabold text-white">
-                    ArenaPulse Live Scoreboard & Match Center
-                  </h2>
+            <div className="p-5 rounded-2xl bg-slate-900/90 space-y-4">
+              {/* Header Title & Date Subtitle */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-emerald-400" />
+                    <h2 className="text-lg font-extrabold text-white">
+                      ArenaPulse Live Scoreboard & Match Center
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Showing <span className="font-bold text-emerald-400">{selectedScoreDateLabel}</span> • Real-time scores, yesterday results, upcoming schedules, goal scorers & fouls.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  Real-time in-play scores, goal scorers, yellow/red cards, and one-click match streams.
-                </p>
+
+                {/* Day / Date Selector Bar */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => stepScoreDate(-1)}
+                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+                    title="Previous Day"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  {scoreQuickDays.map((qd) => (
+                    <button
+                      key={qd.dateStr}
+                      onClick={() => handleSelectScoreDate(qd.dateStr)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex flex-col items-center leading-tight ${
+                        selectedScoreDate === qd.dateStr
+                          ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      <span>{qd.label}</span>
+                      <span className="text-[10px] opacity-80 font-medium">
+                        {qd.sublabel}
+                      </span>
+                    </button>
+                  ))}
+
+                  <button
+                    onClick={() => stepScoreDate(1)}
+                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+                    title="Next Day"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  <label
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 text-xs font-bold text-slate-200 cursor-pointer"
+                    title="Pick any date"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <input
+                      type="date"
+                      value={selectedScoreDate}
+                      onChange={(e) => {
+                        if (e.target.value) handleSelectScoreDate(e.target.value);
+                      }}
+                      className="bg-transparent text-xs font-bold text-slate-200 focus:outline-none cursor-pointer"
+                    />
+                  </label>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Section Selector Pills */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 {(
                   [
-                    { id: 'LIVE', label: `● LIVE NOW (${liveMatches.length})` },
-                    { id: 'UPCOMING', label: `Upcoming (${upcomingMatchesCount})` },
-                    { id: 'FT', label: `Finished (${finishedMatchesCount})` },
-                    { id: 'ALL', label: `All Matches (${matches.length})` },
+                    { id: 'ALL', label: `All Matches (${scoreAllCount})`, show: true },
+                    {
+                      id: 'LIVE',
+                      label: `● Live Now (${scoreLiveCount})`,
+                      show: selectedScoreDate === todayDateStr,
+                    },
+                    { id: 'FT', label: `Finished / Results (${scoreFtCount})`, show: true },
+                    {
+                      id: 'UPCOMING',
+                      label: `Upcoming / Schedule (${scoreUpcomingCount})`,
+                      show: selectedScoreDate >= todayDateStr,
+                    },
+                    { id: 'FAVORITES', label: `⭐ Favorites (${scoreFavCount})`, show: true },
                   ] as const
-                ).map((tab) => (
+                )
+                  .filter((tab) => tab.show)
+                  .map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => {
+                        setScoreSection(tab.id);
+                        setSelectedScoreLeague('all');
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        scoreSection === tab.id
+                          ? tab.id === 'LIVE'
+                            ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
+                            : 'bg-emerald-600 text-white'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+              </div>
+
+              {/* League / Competition Filter Strip */}
+              {scoreLeaguesForDay.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
                   <button
-                    key={tab.id}
-                    onClick={() => setStatusFilter(tab.id)}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                      statusFilter === tab.id
-                        ? tab.id === 'LIVE'
-                          ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
-                          : 'bg-emerald-600 text-white'
-                        : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                    onClick={() => setSelectedScoreLeague('all')}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer shrink-0 ${
+                      selectedScoreLeague === 'all'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
                     }`}
                   >
-                    {tab.label}
+                    All Leagues ({sectionFilteredScoreMatches.length})
                   </button>
-                ))}
-              </div>
+                  {scoreLeaguesForDay.map((lg) => (
+                    <button
+                      key={lg.name}
+                      onClick={() => setSelectedScoreLeague(lg.name)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer shrink-0 ${
+                        selectedScoreLeague === lg.name
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-950/70 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {lg.name} ({lg.count})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {Object.keys(matchesByLeague).length === 0 ? (
+            {isLoadingScoreDate ? (
+              <div className="p-12 rounded-2xl bg-slate-900/90 flex justify-center">
+                <ArenaLoader
+                  size="md"
+                  label={`Loading matches for ${selectedScoreDateLabel}...`}
+                />
+              </div>
+            ) : Object.keys(scoreMatchesByLeague).length === 0 ? (
               <div className="p-12 rounded-2xl bg-slate-900/90 text-center space-y-3">
                 <p className="text-sm font-semibold text-slate-200">
-                  No matches found for filter: {statusFilter}
+                  No matches found in <span className="text-emerald-400">{scoreSection}</span> for{' '}
+                  {selectedScoreDateLabel}.
                 </p>
-                <div className="flex items-center justify-center gap-2 pt-2">
-                  <button
-                    onClick={() => setStatusFilter('ALL')}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-                  >
-                    Show All Today’s Matches ({matches.length})
-                  </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  {scoreSection !== 'ALL' && (
+                    <button
+                      onClick={() => setScoreSection('ALL')}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                    >
+                      Show All Matches on This Day ({scoreAllCount})
+                    </button>
+                  )}
+                  {selectedScoreDate !== todayDateStr ? (
+                    <button
+                      onClick={() => handleSelectScoreDate(todayDateStr)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                    >
+                      Jump to Today
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => stepScoreDate(-1)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                    >
+                      View Yesterday’s Results
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
-              <div className="space-y-5">
-                {Object.entries(matchesByLeague).map(([leagueName, leagueMatches]) => (
-                  <div
-                    key={leagueName}
-                    className="rounded-2xl bg-slate-900/90 overflow-hidden p-4 space-y-3"
-                  >
-                    <div className="flex items-center justify-between px-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
-                        {leagueName}
-                      </span>
-                      <span className="text-[11px] font-semibold text-slate-400">
-                        {leagueMatches.length}{' '}
-                        {leagueMatches.length === 1 ? 'Match' : 'Matches'}
-                      </span>
-                    </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Column: League-Grouped Scoreboard List */}
+                <div className="lg:col-span-7 space-y-5">
+                  {Object.entries(scoreMatchesByLeague).map(([leagueName, leagueMatches]) => (
+                    <div
+                      key={leagueName}
+                      className="rounded-2xl bg-slate-900/90 overflow-hidden p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between px-2">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
+                          {leagueName}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          {leagueMatches.length}{' '}
+                          {leagueMatches.length === 1 ? 'Match' : 'Matches'}
+                        </span>
+                      </div>
 
-                    <div className="space-y-2.5">
-                      {leagueMatches.map((m) => (
-                        <div
-                          key={m.id}
-                          className="p-4 rounded-xl bg-slate-950/70 hover:bg-slate-950 transition space-y-2.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-4">
-                            <div className="w-32 shrink-0">
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                                  m.status === 'LIVE'
-                                    ? 'bg-rose-500/20 text-rose-400'
-                                    : m.status === 'FT'
-                                    ? 'bg-slate-800 text-slate-400'
-                                    : 'bg-amber-500/15 text-amber-300'
-                                }`}
-                              >
-                                {m.status === 'LIVE' && (
-                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-                                )}
-                                {m.statusDetail}
-                              </span>
-                              {m.venue && (
-                                <p className="text-[10px] text-slate-500 truncate mt-1 flex items-center gap-1">
-                                  <MapPin className="w-3 h-3 shrink-0" />
-                                  {m.venue}
-                                </p>
+                      <div className="space-y-2.5">
+                        {leagueMatches.map((m) => {
+                          const isFav = favoriteMatchIds.includes(m.id);
+                          const isInspected = selectedMatch?.id === m.id;
+                          const kickoffTime = new Date(m.startTime).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: false,
+                          });
+                          const badgeText =
+                            m.status === 'LIVE'
+                              ? m.statusDetail
+                              : m.status === 'FT'
+                              ? `${m.statusDetail} • ${kickoffTime}`
+                              : kickoffTime;
+
+                          return (
+                            <div
+                              key={m.id}
+                              onClick={() => handleInspectScoreMatch(m)}
+                              className={`p-3.5 rounded-xl transition space-y-2 cursor-pointer ${
+                                isInspected
+                                  ? 'bg-emerald-500/15 ring-2 ring-emerald-500/60'
+                                  : 'bg-slate-950/70 hover:bg-slate-950'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-2 w-32 shrink-0">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleFavoriteMatch(m.id);
+                                    }}
+                                    className={`p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
+                                      isFav
+                                        ? 'bg-amber-500/20 text-amber-400'
+                                        : 'bg-slate-900/80 text-slate-500 hover:text-amber-400'
+                                    }`}
+                                    title={isFav ? 'Remove from Favorites' : 'Save to Favorites'}
+                                  >
+                                    <Star
+                                      className={`w-3.5 h-3.5 ${isFav ? 'fill-amber-400 text-amber-400' : ''}`}
+                                    />
+                                  </button>
+                                  <div className="min-w-0">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                                        m.status === 'LIVE'
+                                          ? 'bg-rose-500/20 text-rose-400'
+                                          : m.status === 'FT'
+                                          ? 'bg-slate-800 text-slate-400'
+                                          : 'bg-amber-500/15 text-amber-300'
+                                      }`}
+                                    >
+                                      {m.status === 'LIVE' && (
+                                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
+                                      )}
+                                      {badgeText}
+                                    </span>
+                                    {m.venue && (
+                                      <p className="text-[10px] text-slate-500 truncate mt-1 flex items-center gap-1">
+                                        <MapPin className="w-3 h-3 shrink-0" />
+                                        {m.venue}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex-1 min-w-[200px] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="flex items-center justify-between bg-slate-900/90 px-3 py-2 rounded-xl">
+                                    <div className="flex items-center gap-2 truncate">
+                                      {m.homeTeam.logo ? (
+                                        <img
+                                          src={m.homeTeam.logo}
+                                          alt={m.homeTeam.shortName}
+                                          className="w-4 h-4 object-contain"
+                                        />
+                                      ) : (
+                                        <span className="w-4 h-4 rounded-full bg-slate-800 text-[9px] flex items-center justify-center font-bold">
+                                          {m.homeTeam.shortName.slice(0, 2)}
+                                        </span>
+                                      )}
+                                      <span className="text-xs font-bold text-white truncate">
+                                        {m.homeTeam.name}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0 pl-2">
+                                      {m.homeTeam.linescores && m.homeTeam.linescores.length > 0 && (
+                                        <div className="hidden xl:flex items-center gap-0.5 text-[10px] font-mono text-slate-400">
+                                          {m.homeTeam.linescores.map((s, idx) => (
+                                            <span
+                                              key={idx}
+                                              className="px-1 py-0.5 rounded bg-slate-950/80"
+                                            >
+                                              {s}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      <span
+                                        className={`font-mono text-sm font-extrabold ${
+                                          m.status === 'LIVE'
+                                            ? 'text-rose-400'
+                                            : 'text-emerald-400'
+                                        }`}
+                                      >
+                                        {m.homeTeam.score}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between bg-slate-900/90 px-3 py-2 rounded-xl">
+                                    <div className="flex items-center gap-2 truncate">
+                                      {m.awayTeam.logo ? (
+                                        <img
+                                          src={m.awayTeam.logo}
+                                          alt={m.awayTeam.shortName}
+                                          className="w-4 h-4 object-contain"
+                                        />
+                                      ) : (
+                                        <span className="w-4 h-4 rounded-full bg-slate-800 text-[9px] flex items-center justify-center font-bold">
+                                          {m.awayTeam.shortName.slice(0, 2)}
+                                        </span>
+                                      )}
+                                      <span className="text-xs font-bold text-white truncate">
+                                        {m.awayTeam.name}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0 pl-2">
+                                      {m.awayTeam.linescores && m.awayTeam.linescores.length > 0 && (
+                                        <div className="hidden xl:flex items-center gap-0.5 text-[10px] font-mono text-slate-400">
+                                          {m.awayTeam.linescores.map((s, idx) => (
+                                            <span
+                                              key={idx}
+                                              className="px-1 py-0.5 rounded bg-slate-950/80"
+                                            >
+                                              {s}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      <span
+                                        className={`font-mono text-sm font-extrabold ${
+                                          m.status === 'LIVE'
+                                            ? 'text-rose-400'
+                                            : 'text-emerald-400'
+                                        }`}
+                                      >
+                                        {m.awayTeam.score}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSelectMatch(m, false);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
+                                    title="Open in Full Match Arena & Stream Player"
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    {m.status === 'LIVE'
+                                      ? 'Watch'
+                                      : m.status === 'FT'
+                                      ? 'Recap'
+                                      : 'Arena'}
+                                  </button>
+                                </div>
+                              </div>
+
+                              {((m.keyEvents && m.keyEvents.length > 0) ||
+                                (m.yellowCardCount ?? 0) > 0 ||
+                                (m.redCardCount ?? 0) > 0 ||
+                                m.homeFouls !== undefined) && (
+                                <div className="flex flex-wrap items-center gap-1.5 pl-0 sm:pl-34 text-[10px]">
+                                  {(m.keyEvents || [])
+                                    .filter(
+                                      (ev) =>
+                                        ev.isScoring ||
+                                        ev.type === 'card' ||
+                                        ev.type === 'red-card' ||
+                                        ev.type === 'substitution'
+                                    )
+                                    .slice(0, 6)
+                                    .map((ev) => (
+                                      <span
+                                        key={ev.id}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg ${
+                                          ev.isScoring
+                                            ? 'bg-emerald-500/15 text-emerald-400 font-bold'
+                                            : ev.isRedCard || ev.type === 'red-card'
+                                            ? 'bg-rose-500/20 text-rose-400 font-bold'
+                                            : ev.type === 'substitution'
+                                            ? 'bg-sky-500/15 text-sky-400 font-semibold'
+                                            : 'bg-amber-500/15 text-amber-300'
+                                        }`}
+                                      >
+                                        <span>
+                                          {ev.isScoring
+                                            ? '⚽'
+                                            : ev.isRedCard || ev.type === 'red-card'
+                                            ? '🟥'
+                                            : ev.type === 'substitution'
+                                            ? '🔄'
+                                            : '🟨'}{' '}
+                                          {ev.clock}
+                                        </span>
+                                        <span>
+                                          {ev.type === 'substitution'
+                                            ? `▲ ${ev.playerName}${ev.playerOutName ? ` / ▼ ${ev.playerOutName}` : ''}`
+                                            : ev.playerName || ev.typeText}
+                                        </span>
+                                      </span>
+                                    ))}
+                                  {(m.yellowCardCount ?? 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 font-bold">
+                                      🟨 {m.yellowCardCount}
+                                    </span>
+                                  )}
+                                  {(m.redCardCount ?? 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-400 font-bold">
+                                      🟥 {m.redCardCount}
+                                    </span>
+                                  )}
+                                  {m.homeFouls !== undefined && m.awayFouls !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 font-semibold">
+                                      ⚠️ {m.homeFouls}-{m.awayFouls} Fouls
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
-
-                            <div className="flex-1 min-w-[240px] grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="flex items-center justify-between bg-slate-900/90 px-4 py-2.5 rounded-xl">
-                                <div className="flex items-center gap-2.5 truncate">
-                                  {m.homeTeam.logo ? (
-                                    <img
-                                      src={m.homeTeam.logo}
-                                      alt={m.homeTeam.shortName}
-                                      className="w-5 h-5 object-contain"
-                                    />
-                                  ) : (
-                                    <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] flex items-center justify-center font-bold">
-                                      {m.homeTeam.shortName.slice(0, 2)}
-                                    </span>
-                                  )}
-                                  <span className="text-sm font-bold text-white truncate">
-                                    {m.homeTeam.name}
-                                  </span>
-                                </div>
-                                <span
-                                  className={`font-mono text-base font-extrabold pl-2 ${
-                                    m.status === 'LIVE'
-                                      ? 'text-rose-400'
-                                      : 'text-emerald-400'
-                                  }`}
-                                >
-                                  {m.homeTeam.score}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between bg-slate-900/90 px-4 py-2.5 rounded-xl">
-                                <div className="flex items-center gap-2.5 truncate">
-                                  {m.awayTeam.logo ? (
-                                    <img
-                                      src={m.awayTeam.logo}
-                                      alt={m.awayTeam.shortName}
-                                      className="w-5 h-5 object-contain"
-                                    />
-                                  ) : (
-                                    <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] flex items-center justify-center font-bold">
-                                      {m.awayTeam.shortName.slice(0, 2)}
-                                    </span>
-                                  )}
-                                  <span className="text-sm font-bold text-white truncate">
-                                    {m.awayTeam.name}
-                                  </span>
-                                </div>
-                                <span
-                                  className={`font-mono text-base font-extrabold pl-2 ${
-                                    m.status === 'LIVE'
-                                      ? 'text-rose-400'
-                                      : 'text-emerald-400'
-                                  }`}
-                                >
-                                  {m.awayTeam.score}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                onClick={() => handleSelectMatch(m, false)}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
-                              >
-                                <Play className="w-3.5 h-3.5 fill-current" />
-                                Watch Live
-                              </button>
-                            </div>
-                          </div>
-
-                          {m.keyEvents && m.keyEvents.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-36 text-[11px]">
-                              {m.keyEvents
-                                .filter((ev) => ev.isScoring || ev.type === 'card')
-                                .map((ev) => (
-                                  <span
-                                    key={ev.id}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg ${
-                                      ev.isScoring
-                                        ? 'bg-emerald-500/15 text-emerald-400 font-bold'
-                                        : 'bg-amber-500/15 text-amber-300'
-                                    }`}
-                                  >
-                                    <span>
-                                      {ev.isScoring ? '⚽' : '🟨'} {ev.clock}
-                                    </span>
-                                    <span>{ev.playerName || ev.typeText}</span>
-                                  </span>
-                                ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+
+                {/* Right Column: Sticky Match Details, Standard Timeline (19' Sub IN/OUT) & Predict vs H2H */}
+                <div className="lg:col-span-5 lg:sticky lg:top-28">
+                  {selectedMatch ? (
+                    <MatchDetailPanel
+                      match={selectedMatch}
+                      summary={matchSummary}
+                      isLoadingSummary={isLoadingSummary}
+                      clips={matchClips}
+                      activeTab={scoreDetailTab}
+                      onTabChange={setScoreDetailTab}
+                      onOpenInArena={(m) => handleSelectMatch(m, false)}
+                    />
+                  ) : (
+                    <div className="p-8 rounded-2xl bg-slate-900/90 text-center text-xs text-slate-400">
+                      Click any match on the left to inspect its full timeline, substitutions, Prediction vs H2H, stats, and lineups.
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </section>
@@ -1234,7 +1874,7 @@ export default function App() {
                   disabled={isSyncingIptv}
                   className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-50"
                 >
-                  {isSyncingIptv ? 'Syncing iptv-org...' : '+ Sync 150+ Sports Channels'}
+                  {isSyncingIptv ? <ArenaLoader inline label="Syncing..." /> : '+ Sync 150+ Sports Channels'}
                 </button>
               </div>
             </div>
@@ -1382,6 +2022,11 @@ export default function App() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-400 font-bold">
                         <span>{selectedMatch.league}</span>
+                        {selectedMatch.roundName && (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                            {selectedMatch.roundName}
+                          </span>
+                        )}
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
                             selectedMatch.status === 'LIVE'
@@ -1399,6 +2044,15 @@ export default function App() {
                               TV: {selectedMatch.officialBroadcasters.join(', ')}
                             </span>
                           )}
+                        {(matchSummary?.venueDetail || selectedMatch.venue) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 text-[10px]">
+                            <MapPin className="w-3 h-3 text-emerald-400" />
+                            {matchSummary?.venueDetail || selectedMatch.venue}
+                            {matchSummary?.attendance
+                              ? ` • ${matchSummary.attendance.toLocaleString()} fans`
+                              : ''}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 mt-2.5">
@@ -1433,20 +2087,16 @@ export default function App() {
                           </span>
                         </div>
                       </div>
+
+                      {selectedMatch.headline && (
+                        <p className="text-xs text-slate-400 mt-1.5">
+                          {selectedMatch.headline}
+                        </p>
+                      )}
                     </div>
 
                     {/* Exclusive Match Detail Sub-Tabs (Only active tab shows below!) */}
                     <div className="flex items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl overflow-x-auto no-scrollbar">
-                      <button
-                        onClick={() => setMatchDetailTab('clips')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
-                          matchDetailTab === 'clips'
-                            ? 'bg-emerald-600 text-white'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        🎬 Highlights ({matchClips.length})
-                      </button>
                       <button
                         onClick={() => setMatchDetailTab('events')}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
@@ -1455,7 +2105,20 @@ export default function App() {
                             : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        ⚽ Scorers & Timeline ({selectedMatch.keyEvents?.length || 0})
+                        {selectedMatch.sport === 'basketball'
+                          ? `🏀 Plays & Fouls (${activeKeyEvents.length})`
+                          : `⚽ Timeline & Fouls (${activeKeyEvents.length})`}
+                      </button>
+                      <button
+                        onClick={() => setMatchDetailTab('lineups')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
+                          matchDetailTab === 'lineups'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        📋 Lineups & Form
+                        {rosterPlayerCount > 0 ? ` (${rosterPlayerCount})` : ''}
                       </button>
                       <button
                         onClick={() => setMatchDetailTab('stats')}
@@ -1465,7 +2128,38 @@ export default function App() {
                             : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        📊 Live Stats
+                        📊 {selectedMatch.status === 'UPCOMING' ? 'Pre-Match Stats' : 'Match Stats'}
+                        {activeHomeStats.length > 0 ? ` (${activeHomeStats.length})` : ''}
+                      </button>
+                      <button
+                        onClick={() => setMatchDetailTab('predict')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
+                          matchDetailTab === 'predict'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        🔮 Predict & H2H
+                      </button>
+                      <button
+                        onClick={() => setMatchDetailTab('chat')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
+                          matchDetailTab === 'chat'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        💬 Live Chat
+                      </button>
+                      <button
+                        onClick={() => setMatchDetailTab('clips')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
+                          matchDetailTab === 'clips'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        🎬 Highlights ({matchClips.length})
                       </button>
                       <button
                         onClick={() => setMatchDetailTab('servers')}
@@ -1480,14 +2174,503 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* SUB-TAB 1: MATCH VIDEO HIGHLIGHTS & GOAL CLIPS */}
+                  {/* Period / Set Linescores + Instant Quick Match Stat Strip */}
+                  {(activeHomeLinescores.length > 0 || quickStatPills.length > 0) && (
+                    <div className="space-y-2.5">
+                      {activeHomeLinescores.length > 0 && activeAwayLinescores.length > 0 && (
+                        <div className="p-3 rounded-xl bg-slate-950/60 overflow-x-auto no-scrollbar">
+                          <div className="grid grid-cols-[minmax(120px,1fr)_auto] items-center gap-y-1.5 gap-x-4 text-xs">
+                            <span className="font-bold text-slate-200 truncate">
+                              {selectedMatch.homeTeam.shortName}
+                            </span>
+                            <div className="flex items-center gap-1.5 font-mono">
+                              {activeHomeLinescores.map((val, i) => (
+                                <span
+                                  key={`hl-${i}`}
+                                  className="px-2 py-0.5 rounded bg-slate-900/90 text-slate-200 font-bold"
+                                >
+                                  <span className="text-[9px] text-slate-400 mr-1">
+                                    {selectedMatch.sport === 'tennis' ? `S${i + 1}` : `Q${i + 1}`}
+                                  </span>
+                                  {val}
+                                </span>
+                              ))}
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-extrabold">
+                                T {selectedMatch.homeTeam.score ?? '-'}
+                              </span>
+                            </div>
+
+                            <span className="font-bold text-slate-200 truncate">
+                              {selectedMatch.awayTeam.shortName}
+                            </span>
+                            <div className="flex items-center gap-1.5 font-mono">
+                              {activeAwayLinescores.map((val, i) => (
+                                <span
+                                  key={`al-${i}`}
+                                  className="px-2 py-0.5 rounded bg-slate-900/90 text-slate-200 font-bold"
+                                >
+                                  <span className="text-[9px] text-slate-400 mr-1">
+                                    {selectedMatch.sport === 'tennis' ? `S${i + 1}` : `Q${i + 1}`}
+                                  </span>
+                                  {val}
+                                </span>
+                              ))}
+                              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 font-extrabold">
+                                T {selectedMatch.awayTeam.score ?? '-'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {quickStatPills.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {quickStatPills.map((chip) => (
+                            <button
+                              key={chip.label}
+                              onClick={() => setMatchDetailTab(chip.targetTab)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/70 hover:bg-slate-950 text-[11px] transition cursor-pointer"
+                            >
+                              <span className="text-slate-400 font-semibold">
+                                {chip.label}:
+                              </span>
+                              <span className="font-mono font-extrabold text-emerald-400">
+                                {chip.value}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* SUB-TAB 1: STANDARD TIMELINE (GOALS + ASSISTS, 19' SUBS IN/OUT, CARDS) & FOULS */}
+                  {matchDetailTab === 'events' && (
+                    <StandardMatchTimeline
+                      match={selectedMatch}
+                      summary={matchSummary}
+                      keyEvents={activeKeyEvents}
+                      isLoadingSummary={isLoadingSummary}
+                      timelineFilter={timelineFilter}
+                      onFilterChange={setTimelineFilter}
+                      onJumpToTab={(t) => setMatchDetailTab(t)}
+                    />
+                  )}
+
+                  {/* SUB-TAB: WIN PREDICTION VS HEAD-TO-HEAD */}
+                  {matchDetailTab === 'predict' && (
+                    <PredictAndH2HSection
+                      match={selectedMatch}
+                      summary={matchSummary}
+                      isLoadingSummary={isLoadingSummary}
+                    />
+                  )}
+
+                  {/* SUB-TAB 2: LINEUPS, BOXSCORES, H2H, LEADERS & FORM */}
+                  {matchDetailTab === 'lineups' && (
+                    <div className="space-y-4">
+                      {isLoadingSummary && !matchSummary ? (
+                        <div className="p-6 rounded-xl bg-slate-950/70 flex justify-center">
+                          <ArenaLoader size="sm" label="Loading lineups, squads, H2H & form..." />
+                        </div>
+                      ) : (
+                        <>
+                          {/* Head-to-Head History */}
+                          {matchSummary?.h2h && (
+                            <div className="p-4 rounded-xl bg-slate-950/70 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-xs font-extrabold text-slate-100">
+                                  Head-to-Head Meetings
+                                </p>
+                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[11px] font-bold">
+                                  {matchSummary.h2h.summary}
+                                </span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {matchSummary.h2h.events.map((ev) => (
+                                  <div
+                                    key={ev.id}
+                                    className="flex items-center justify-between gap-2 text-xs py-2 px-3 rounded-lg bg-slate-900/70"
+                                  >
+                                    <span className="text-[11px] text-slate-400 font-mono shrink-0">
+                                      {ev.date}
+                                    </span>
+                                    <span className="font-semibold text-slate-200 truncate text-right flex-1">
+                                      {ev.homeTeam}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-slate-800 font-mono font-extrabold text-emerald-400 shrink-0">
+                                      {ev.homeScore} - {ev.awayScore}
+                                    </span>
+                                    <span className="font-semibold text-slate-200 truncate flex-1">
+                                      {ev.awayTeam}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Last 5 Match Form */}
+                          {((matchSummary?.homeForm && matchSummary.homeForm.length > 0) ||
+                            (matchSummary?.awayForm && matchSummary.awayForm.length > 0)) && (
+                            <div className="p-4 rounded-xl bg-slate-950/70 grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {[
+                                {
+                                  team: selectedMatch.homeTeam,
+                                  form: matchSummary?.homeForm || [],
+                                },
+                                {
+                                  team: selectedMatch.awayTeam,
+                                  form: matchSummary?.awayForm || [],
+                                },
+                              ].map(({ team, form }) => (
+                                <div key={team.name} className="space-y-2">
+                                  <p className="text-xs font-extrabold text-slate-100">
+                                    {team.name} — Last 5 Games
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {form.map((f, idx) => (
+                                      <span
+                                        key={`${team.shortName}-form-${idx}`}
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ${
+                                          f.result === 'W'
+                                            ? 'bg-emerald-500/20 text-emerald-400'
+                                            : f.result === 'L'
+                                            ? 'bg-rose-500/20 text-rose-400'
+                                            : 'bg-amber-500/20 text-amber-300'
+                                        }`}
+                                        title={`vs ${f.opponent}: ${f.score}`}
+                                      >
+                                        <span>{f.result}</span>
+                                        <span className="font-mono opacity-90">{f.score}</span>
+                                        {f.opponent && (
+                                          <span className="opacity-75">{f.opponent}</span>
+                                        )}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Key Players / Stat Leaders */}
+                          {matchSummary?.leaders && matchSummary.leaders.length > 0 && (
+                            <div className="p-4 rounded-xl bg-slate-950/70 space-y-2.5">
+                              <p className="text-xs font-extrabold text-slate-100">
+                                {selectedMatch.status === 'UPCOMING'
+                                  ? 'Key Players to Watch (Season Leaders)'
+                                  : 'Top Performers'}
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {matchSummary.leaders.map((ld, idx) => (
+                                  <div
+                                    key={`${ld.teamShort}-${ld.category}-${idx}`}
+                                    className="flex items-center justify-between gap-2 text-xs py-2 px-3 rounded-lg bg-slate-900/70"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400 mr-1.5">
+                                        {ld.teamShort} • {ld.category}
+                                      </span>
+                                      <p className="font-bold text-slate-100 truncate">
+                                        {ld.playerName}
+                                      </p>
+                                    </div>
+                                    <span className="font-mono text-[11px] font-bold text-sky-400 shrink-0">
+                                      {ld.displayValue}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Formations, Starting Lineups / Starting 5 / Active Squads & Player Stats */}
+                          {matchSummary?.homeRoster || matchSummary?.awayRoster ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {[matchSummary.homeRoster, matchSummary.awayRoster].map(
+                                (roster, rIdx) =>
+                                  roster && (
+                                    <div
+                                      key={roster.teamId || rIdx}
+                                      className="p-4 rounded-xl bg-slate-950/70 space-y-3"
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="text-xs font-extrabold text-slate-100">
+                                          {roster.teamName}
+                                        </span>
+                                        {roster.formation ? (
+                                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-mono text-[11px] font-bold">
+                                            {roster.formation}
+                                          </span>
+                                        ) : roster.isProbableSquad ? (
+                                          <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                                            Expected Squad • XI ~60m Pre-Match
+                                          </span>
+                                        ) : null}
+                                      </div>
+
+                                      <div className="space-y-1 max-h-[420px] overflow-y-auto pr-1">
+                                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                          {roster.isProbableSquad
+                                            ? `Active Squad (${roster.starters.length})`
+                                            : selectedMatch.sport === 'basketball'
+                                            ? `Starting 5 (${roster.starters.length})`
+                                            : `Starting XI (${roster.starters.length})`}
+                                        </p>
+                                        {roster.starters.map((p) => (
+                                          <div
+                                            key={p.id}
+                                            className="flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-lg bg-slate-900/70"
+                                          >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                              <span className="font-mono text-[11px] font-bold text-emerald-400 w-6 shrink-0">
+                                                #{p.jersey || '-'}
+                                              </span>
+                                              <span className="font-semibold text-slate-100 truncate">
+                                                {p.name}
+                                              </span>
+                                            </div>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                              {p.statLine && (
+                                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 font-mono text-[10px] font-bold text-emerald-400">
+                                                  {p.statLine}
+                                                </span>
+                                              )}
+                                              {p.goals > 0 && (
+                                                <span className="text-[11px]">
+                                                  {'⚽'.repeat(p.goals)}
+                                                </span>
+                                              )}
+                                              {p.yellowCards > 0 && (
+                                                <span className="text-[11px]">🟨</span>
+                                              )}
+                                              {p.redCards > 0 && (
+                                                <span className="text-[11px]">🟥</span>
+                                              )}
+                                              {p.subbedOut && (
+                                                <span className="text-[10px] font-bold text-rose-400">
+                                                  ▼ {p.subClock || 'Sub'}
+                                                </span>
+                                              )}
+                                              {p.position && (
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-400">
+                                                  {p.position}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+
+                                      {roster.subs.length > 0 && (
+                                        <div className="space-y-1 pt-2 max-h-[340px] overflow-y-auto pr-1">
+                                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                            {selectedMatch.sport === 'basketball'
+                                              ? `Bench & Boxscore (${roster.subs.length})`
+                                              : `Substitutes Bench (${roster.subs.length})`}
+                                          </p>
+                                          {roster.subs.map((p) => (
+                                            <div
+                                              key={p.id}
+                                              className="flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-lg bg-slate-900/40"
+                                            >
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <span className="font-mono text-[11px] font-bold text-slate-400 w-6 shrink-0">
+                                                  #{p.jersey || '-'}
+                                                </span>
+                                                <span className="font-medium text-slate-200 truncate">
+                                                  {p.name}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-1.5 shrink-0">
+                                                {p.statLine && (
+                                                  <span className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-[10px] font-bold text-slate-300">
+                                                    {p.statLine}
+                                                  </span>
+                                                )}
+                                                {p.goals > 0 && (
+                                                  <span className="text-[11px]">
+                                                    {'⚽'.repeat(p.goals)}
+                                                  </span>
+                                                )}
+                                                {p.yellowCards > 0 && (
+                                                  <span className="text-[11px]">🟨</span>
+                                                )}
+                                                {p.redCards > 0 && (
+                                                  <span className="text-[11px]">🟥</span>
+                                                )}
+                                                {p.subbedIn && selectedMatch.sport === 'football' && (
+                                                  <span className="text-[10px] font-bold text-emerald-400">
+                                                    ▲ {p.subClock || 'In'}
+                                                  </span>
+                                                )}
+                                                {p.position && (
+                                                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-400">
+                                                    {p.position}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )
+                              )}
+                            </div>
+                          ) : selectedMatch.sport === 'tennis' ? (
+                            <div className="p-5 rounded-xl bg-slate-950/70 space-y-2 text-xs">
+                              <p className="font-extrabold text-slate-100">
+                                {selectedMatch.league}
+                                {selectedMatch.roundName ? ` • ${selectedMatch.roundName}` : ''}
+                              </p>
+                              <p className="text-slate-300">
+                                {selectedMatch.homeTeam.name} vs {selectedMatch.awayTeam.name}
+                              </p>
+                              {selectedMatch.venue && (
+                                <p className="text-slate-400">Court: {selectedMatch.venue}</p>
+                              )}
+                              {selectedMatch.headline && (
+                                <p className="text-emerald-400 font-semibold">
+                                  {selectedMatch.headline}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="p-5 rounded-xl bg-slate-950/70 text-xs text-slate-400 text-center">
+                              Starting lineups and formations are unavailable for this fixture right now.
+                            </p>
+                          )}
+
+                          {/* Injury Report */}
+                          {matchSummary?.injuries && matchSummary.injuries.length > 0 && (
+                            <div className="p-4 rounded-xl bg-slate-950/70 space-y-2.5">
+                              <p className="text-xs font-extrabold text-rose-400">
+                                Injuries & Availability Report ({matchSummary.injuries.length})
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {matchSummary.injuries.map((inj, idx) => (
+                                  <div
+                                    key={`${inj.playerName}-${idx}`}
+                                    className="flex items-center justify-between gap-2 text-xs py-2 px-3 rounded-lg bg-slate-900/70"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-slate-100 truncate">
+                                        {inj.playerName}{' '}
+                                        {inj.position ? `(${inj.position})` : ''}
+                                      </p>
+                                      <p className="text-[11px] text-slate-400 truncate">
+                                        {inj.teamName}
+                                        {inj.detail ? ` • ${inj.detail}` : ''}
+                                      </p>
+                                    </div>
+                                    <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 text-[10px] font-bold shrink-0">
+                                      {inj.status}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* SUB-TAB 3: REAL-TIME TEAM STATS & PRE-MATCH COMPARISON */}
+                  {matchDetailTab === 'stats' && (
+                    <div className="p-4 rounded-xl bg-slate-950/70 space-y-3">
+                      {isLoadingSummary && activeHomeStats.length === 0 ? (
+                        <div className="py-4 flex justify-center">
+                          <ArenaLoader size="sm" label="Loading live match statistics..." />
+                        </div>
+                      ) : activeHomeStats.length > 0 ? (
+                        <>
+                          <div className="flex items-center justify-between pb-2 text-xs font-extrabold">
+                            <span className="text-emerald-400">
+                              {selectedMatch.homeTeam.name}
+                            </span>
+                            <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                              {matchSummary?.isPreMatchStats
+                                ? 'Pre-Match Season Comparison'
+                                : 'Full Team Statistics'}
+                            </span>
+                            <span className="text-sky-400 text-right">
+                              {selectedMatch.awayTeam.name}
+                            </span>
+                          </div>
+
+                          {activeHomeStats.map((st) => {
+                            const awayStat = activeAwayStats.find(
+                              (a) => a.name === st.name
+                            );
+                            const parseBarNum = (val?: string): number => {
+                              if (!val) return 0;
+                              const n = parseFloat(val);
+                              return Number.isNaN(n) ? 0 : Math.max(0, n);
+                            };
+                            const homeNum = parseBarNum(st.value);
+                            const awayNum = parseBarNum(awayStat?.value);
+                            const total = homeNum + awayNum;
+                            const homePct =
+                              total > 0 ? Math.round((homeNum / total) * 100) : 50;
+
+                            return (
+                              <div key={st.name} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-mono font-extrabold text-emerald-400">
+                                    {st.value}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-slate-400">
+                                    {st.label}
+                                  </span>
+                                  <span className="font-mono font-extrabold text-sky-400">
+                                    {awayStat?.value ?? '-'}
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden flex">
+                                  <div
+                                    className="bg-emerald-500 h-full transition-all"
+                                    style={{ width: `${homePct}%` }}
+                                  />
+                                  <div
+                                    className="bg-sky-500 h-full transition-all"
+                                    style={{ width: `${100 - homePct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {matchSummary?.officials && matchSummary.officials.length > 0 && (
+                            <p className="pt-2 text-[11px] text-slate-400">
+                              Officials: {matchSummary.officials.join(' • ')}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-xs text-slate-400 text-center py-4">
+                          Team statistics are not available for this fixture yet.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* SUB-TAB 4: INTERACTIVE LIVE MATCH CHAT & FAN POLL */}
+                  {matchDetailTab === 'chat' && (
+                    <MatchLiveChat
+                      match={selectedMatch}
+                      keyEvents={activeKeyEvents}
+                    />
+                  )}
+
+                  {/* SUB-TAB 5: MATCH VIDEO HIGHLIGHTS & GOAL CLIPS */}
                   {matchDetailTab === 'clips' && (
                     <div className="space-y-3">
                       {isLoadingMatchClips ? (
-                        <div className="p-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                          <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
-                          Finding official HD match clips for {selectedMatch.homeTeam.name} vs{' '}
-                          {selectedMatch.awayTeam.name}...
+                        <div className="p-6 rounded-xl bg-slate-950/70 flex justify-center">
+                          <ArenaLoader size="sm" label="Finding match highlights..." />
                         </div>
                       ) : matchClips.length > 0 ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
@@ -1530,91 +2713,6 @@ export default function App() {
                             Browse All {allHighlights.length} Match Highlights
                           </button>
                         </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* SUB-TAB 2: LIVE MATCH EVENTS & GOAL SCORERS */}
-                  {matchDetailTab === 'events' && (
-                    <div className="p-4 rounded-xl bg-slate-950/70 space-y-2">
-                      {selectedMatch.keyEvents && selectedMatch.keyEvents.length > 0 ? (
-                        selectedMatch.keyEvents.map((ev) => (
-                          <div
-                            key={ev.id}
-                            className="flex items-center justify-between text-xs py-2 px-3 rounded-lg bg-slate-900/80"
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <span className="font-mono font-extrabold text-emerald-400 w-10">
-                                {ev.clock}
-                              </span>
-                              <span>
-                                {ev.isScoring ? '⚽' : ev.type === 'card' ? '🟨' : '•'}
-                              </span>
-                              <span className="font-bold text-slate-100">
-                                {ev.playerName || ev.typeText}
-                              </span>
-                            </div>
-                            <span className="text-[11px] font-semibold text-slate-400">
-                              {ev.typeText} (
-                              {ev.teamSide === 'home'
-                                ? selectedMatch.homeTeam.shortName
-                                : selectedMatch.awayTeam.shortName}
-                              )
-                            </span>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-xs text-slate-400 text-center py-4">
-                          No goals or card events recorded yet for this match.
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* SUB-TAB 3: REAL-TIME TEAM STATS */}
-                  {matchDetailTab === 'stats' && (
-                    <div className="p-4 rounded-xl bg-slate-950/70 space-y-3">
-                      {selectedMatch.homeTeam.stats &&
-                      selectedMatch.homeTeam.stats.length > 0 ? (
-                        selectedMatch.homeTeam.stats.map((st) => {
-                          const awayStat = selectedMatch.awayTeam.stats?.find(
-                            (a) => a.name === st.name
-                          );
-                          const homeNum = parseFloat(st.value) || 0;
-                          const awayNum = parseFloat(awayStat?.value || '0') || 0;
-                          const total = homeNum + awayNum || 1;
-                          const homePct = Math.round((homeNum / total) * 100);
-
-                          return (
-                            <div key={st.name} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-mono font-extrabold text-emerald-400">
-                                  {st.value}
-                                </span>
-                                <span className="text-[11px] font-bold text-slate-400">
-                                  {st.label}
-                                </span>
-                                <span className="font-mono font-extrabold text-sky-400">
-                                  {awayStat?.value ?? '-'}
-                                </span>
-                              </div>
-                              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden flex">
-                                <div
-                                  className="bg-emerald-500 h-full transition-all"
-                                  style={{ width: `${homePct}%` }}
-                                />
-                                <div
-                                  className="bg-sky-500 h-full transition-all"
-                                  style={{ width: `${100 - homePct}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <p className="text-xs text-slate-400 text-center py-4">
-                          Team statistics will appear once the match is underway.
-                        </p>
                       )}
                     </div>
                   )}
@@ -1708,8 +2806,8 @@ export default function App() {
 
                 <div className="overflow-y-auto px-3 pb-3 space-y-2">
                   {isLoadingMatches && matches.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-400">
-                      Loading real-time matches...
+                    <div className="p-8 flex justify-center">
+                      <ArenaLoader size="md" label="Loading live matches..." />
                     </div>
                   ) : filteredMatches.length === 0 ? (
                     <div className="p-8 text-center space-y-3">
@@ -1821,21 +2919,45 @@ export default function App() {
                             </div>
                           </div>
 
-                          {match.keyEvents &&
-                            match.keyEvents.some((e) => e.isScoring) && (
-                              <div className="mb-2.5 flex flex-wrap gap-1 text-[10px] text-emerald-400 font-semibold">
-                                {match.keyEvents
-                                  .filter((e) => e.isScoring)
-                                  .map((e) => (
-                                    <span
-                                      key={e.id}
-                                      className="px-2 py-0.5 rounded-md bg-emerald-500/10"
-                                    >
-                                      ⚽ {e.clock} {e.playerName}
-                                    </span>
-                                  ))}
-                              </div>
-                            )}
+                          {((match.keyEvents &&
+                            match.keyEvents.some(
+                              (e) =>
+                                e.isScoring ||
+                                e.type === 'card' ||
+                                e.type === 'red-card' ||
+                                e.type === 'substitution'
+                            )) ||
+                            (match.yellowCardCount ?? 0) > 0 ||
+                            (match.redCardCount ?? 0) > 0 ||
+                            match.homeFouls !== undefined) && (
+                            <div className="mb-2.5 flex flex-wrap gap-1 text-[10px] font-semibold">
+                              {(match.keyEvents || [])
+                                .filter((e) => e.isScoring)
+                                .map((e) => (
+                                  <span
+                                    key={e.id}
+                                    className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400"
+                                  >
+                                    ⚽ {e.clock} {e.playerName}
+                                  </span>
+                                ))}
+                              {(match.yellowCardCount ?? 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-bold">
+                                  🟨 {match.yellowCardCount}
+                                </span>
+                              )}
+                              {(match.redCardCount ?? 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-400 font-bold">
+                                  🟥 {match.redCardCount}
+                                </span>
+                              )}
+                              {match.homeFouls !== undefined && match.awayFouls !== undefined && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
+                                  ⚠️ {match.homeFouls}-{match.awayFouls} Fouls
+                                </span>
+                              )}
+                            </div>
+                          )}
 
                           <div className="flex items-center gap-1.5">
                             <button

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { IPTVChannel, SportCategory } from '../types';
 import { inferSportFromTitle, parseM3UPlaylist } from '../services/iptvService';
+import { ArenaLoader } from './ArenaLoader';
 
 interface PlaylistModalProps {
   isOpen: boolean;
@@ -254,7 +255,7 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
                     onClick={handleFetchM3uUrl}
                     className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition cursor-pointer"
                   >
-                    {isLoadingM3u ? 'Loading...' : 'Import URL'}
+                    {isLoadingM3u ? <ArenaLoader inline label="Loading..." /> : 'Import URL'}
                   </button>
                 </div>
               </div>

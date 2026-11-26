@@ -2,6 +2,7 @@ import React from 'react';
 import { ExternalLink, Globe, Play, ShieldCheck, Sparkles, Tv } from 'lucide-react';
 import { FreePlatformEntry, SportCategory } from '../types';
 import { FREE_SPORTS_PLATFORMS } from '../data/platformsData';
+import { ArenaLoader } from './ArenaLoader';
 
 interface WhereToWatchDirectoryProps {
   selectedSport: SportCategory;
@@ -40,10 +41,14 @@ export const WhereToWatchDirectory: React.FC<WhereToWatchDirectoryProps> = ({
           disabled={isSyncingIptv}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition cursor-pointer disabled:opacity-50"
         >
-          <Tv className="w-4 h-4" />
-          {isSyncingIptv
-            ? 'Syncing 150+ Public Sports Channels...'
-            : 'Sync Global Free Sports IPTV (iptv-org)'}
+          {isSyncingIptv ? (
+            <ArenaLoader inline label="Syncing..." />
+          ) : (
+            <>
+              <Tv className="w-4 h-4" />
+              <span>Sync Global Free Sports IPTV (iptv-org)</span>
+            </>
+          )}
         </button>
       </div>
 
@@ -103,8 +108,14 @@ export const WhereToWatchDirectory: React.FC<WhereToWatchDirectoryProps> = ({
                   disabled={isSyncingIptv}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Load Channels In-App
+                  {isSyncingIptv ? (
+                    <ArenaLoader inline label="Syncing..." />
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Load Channels In-App</span>
+                    </>
+                  )}
                 </button>
               )}
               <a

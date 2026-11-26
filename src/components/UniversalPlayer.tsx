@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { StreamPlatformType } from '../types';
+import { ArenaLoader } from './ArenaLoader';
 
 export interface ActiveStreamSlot {
   id: string;
@@ -435,14 +436,8 @@ export const UniversalPlayer: React.FC<UniversalPlayerProps> = ({
         }
       >
         {isLoading && !errorMsg && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-xs">
-            <div className="w-10 h-10 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin mb-3" />
-            <p className="text-xs font-medium text-slate-300">
-              Connecting to live broadcast feed...
-            </p>
-            <p className="text-[11px] text-slate-500 mt-1 max-w-md truncate px-4">
-              {embedUrl}
-            </p>
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/90 backdrop-blur-xs">
+            <ArenaLoader size="lg" label="Loading live broadcast..." />
           </div>
         )}
 

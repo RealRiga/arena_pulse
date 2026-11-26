@@ -4,8 +4,18 @@ import {
 } from '../data/platformsData';
 import {
   LiveMatch,
+  MatchCommentaryItem,
+  MatchH2H,
+  MatchH2HEvent,
+  MatchInjuryItem,
   MatchKeyEvent,
+  MatchLeaderItem,
+  MatchPrediction,
+  MatchRosterPlayer,
+  MatchSummaryDetails,
+  MatchTeamRoster,
   SportCategory,
+  TeamFormMatch,
   TeamStat,
   VideoHighlight,
 } from '../types';
@@ -240,31 +250,199 @@ const ESPN_ENDPOINTS: EndpointConfig[] = [
 ];
 
 const STAT_LABELS: Record<string, string> = {
+  // Football / Soccer
   possessionPct: 'Possession %',
   totalShots: 'Total Shots',
   shotsOnTarget: 'Shots on Target',
-  wonCorners: 'Corners',
   foulsCommitted: 'Fouls',
-  goalAssists: 'Assists',
+  yellowCards: 'Yellow Cards',
+  redCards: 'Red Cards',
+  wonCorners: 'Corners',
+  saves: 'Saves',
+  offsides: 'Offsides',
+  accuratePasses: 'Accurate Passes',
+  totalPasses: 'Total Passes',
+  passPct: 'Pass Accuracy %',
+  shotPct: 'Shot Accuracy %',
+  effectiveTackles: 'Effective Tackles',
+  totalTackles: 'Total Tackles',
+  tacklePct: 'Tackle Success %',
+  interceptions: 'Interceptions',
+  totalClearance: 'Clearances',
+  blockedShots: 'Blocked Shots',
+  accurateCrosses: 'Accurate Crosses',
+  totalCrosses: 'Total Crosses',
+  totalGoals: 'Total Goals (Season)',
+  goalAssists: 'Assists (Season)',
+  goalsConceded: 'Goals Conceded (Season)',
+  goalDifference: 'Goal Difference',
+  // Basketball (NBA / WNBA / NCAA)
+  'fieldGoalsMade-fieldGoalsAttempted': 'Field Goals (M-A)',
   fieldGoalPct: 'FG %',
+  'threePointFieldGoalsMade-threePointFieldGoalsAttempted': '3-Pointers (M-A)',
   threePointFieldGoalPct: '3PT %',
+  'freeThrowsMade-freeThrowsAttempted': 'Free Throws (M-A)',
+  freeThrowPct: 'FT %',
   rebounds: 'Rebounds',
+  totalRebounds: 'Total Rebounds',
+  offensiveRebounds: 'Offensive Rebounds',
+  defensiveRebounds: 'Defensive Rebounds',
   assists: 'Assists',
+  steals: 'Steals',
+  blocks: 'Blocks',
+  turnovers: 'Turnovers',
+  fouls: 'Fouls',
+  technicalFouls: 'Technical Fouls',
+  flagrantFouls: 'Flagrant Fouls',
+  pointsInPaint: 'Points in Paint',
+  fastBreakPoints: 'Fast Break Points',
+  turnoverPoints: 'Points Off Turnovers',
+  largestLead: 'Largest Lead',
+  leadChanges: 'Lead Changes',
 };
 
-function parseTeamStats(competitor: any): TeamStat[] {
-  const rawStats: any[] = competitor.statistics || [];
-  const parsed: TeamStat[] = [];
-  for (const s of rawStats) {
-    const label = STAT_LABELS[s.name];
-    if (label && s.displayValue !== undefined) {
-      parsed.push({
-        name: s.name,
-        label,
-        value: String(s.displayValue),
-      });
+const STAT_PRIORITY: string[] = [
+  // Soccer priority order
+  'possessionPct',
+  'totalShots',
+  'shotsOnTarget',
+  'foulsCommitted',
+  'yellowCards',
+  'redCards',
+  'wonCorners',
+  'saves',
+  'offsides',
+  'accuratePasses',
+  'totalPasses',
+  'passPct',
+  'effectiveTackles',
+  'totalTackles',
+  'interceptions',
+  'totalClearance',
+  'blockedShots',
+  'totalGoals',
+  'goalAssists',
+  'goalsConceded',
+  'goalDifference',
+  // Basketball priority order
+  'fieldGoalsMade-fieldGoalsAttempted',
+  'fieldGoalPct',
+  'threePointFieldGoalsMade-threePointFieldGoalsAttempted',
+  'threePointFieldGoalPct',
+  'freeThrowsMade-freeThrowsAttempted',
+  'freeThrowPct',
+  'totalRebounds',
+  'offensiveRebounds',
+  'defensiveRebounds',
+  'assists',
+  'steals',
+  'blocks',
+  'turnovers',
+  'fouls',
+  'pointsInPaint',
+  'fastBreakPoints',
+  'turnoverPoints',
+  'technicalFouls',
+  'flagrantFouls',
+  'largestLead',
+  'leadChanges',
+];
+
+const ZERO_ONE_PCT_KEYS = new Set([
+  'passPct',
+  'shotPct',
+  'tacklePct',
+  'crossPct',
+  'longballPct',
+]);
+
+const HUNDRED_PCT_KEYS = new Set([
+  'possessionPct',
+  'fieldGoalPct',
+  'threePointFieldGoalPct',
+  'freeThrowPct',
+  'leadPercentage',
+]);
+
+const REDUNDANT_STAT_KEYS = new Set([
+  'teamTurnovers',
+  'totalTurnovers',
+  'totalTechnicalFouls',
+  'effectiveClearance',
+  'crossPct',
+  'longballPct',
+  'accurateLongBalls',
+  'totalLongBalls',
+]);
+
+function formatStatValue(name: string, rawValue: unknown): string {
+  const str = String(rawValue ?? '').trim();
+  if (!str) return '-';
+  if (ZERO_ONE_PCT_KEYS.has(name)) {
+    const num = Number(str);
+    if (!Number.isNaN(num)) {
+      if (num > 0 && num <= 1) return `${Math.round(num * 100)}%`;
+      return `${Math.round(num)}%`;
     }
   }
+  if (HUNDRED_PCT_KEYS.has(name) && !str.endsWith('%')) {
+    return `${str}%`;
+  }
+  return str;
+}
+
+function parseTeamStats(
+  competitor: any,
+  includeAllBoxscore = false
+): TeamStat[] {
+  const rawStats: any[] = competitor.statistics || [];
+  const parsed: TeamStat[] = [];
+  const seenNames = new Set<string>();
+
+  for (const s of rawStats) {
+    const name = String(s.name || '');
+    if (!name || s.displayValue === undefined || s.displayValue === null) continue;
+    if (seenNames.has(name)) continue;
+
+    if (includeAllBoxscore) {
+      if (REDUNDANT_STAT_KEYS.has(name)) continue;
+      if (
+        (name === 'penaltyKickGoals' || name === 'penaltyKickShots') &&
+        String(s.displayValue) === '0'
+      ) {
+        continue;
+      }
+      const label =
+        STAT_LABELS[name] || String(s.label || s.displayName || name);
+      seenNames.add(name);
+      parsed.push({
+        name,
+        label,
+        value: formatStatValue(name, s.displayValue),
+      });
+    } else {
+      const label = STAT_LABELS[name];
+      if (label) {
+        seenNames.add(name);
+        parsed.push({
+          name,
+          label,
+          value: formatStatValue(name, s.displayValue),
+        });
+      }
+    }
+  }
+
+  if (includeAllBoxscore) {
+    parsed.sort((a, b) => {
+      const idxA = STAT_PRIORITY.indexOf(a.name);
+      const idxB = STAT_PRIORITY.indexOf(b.name);
+      const rankA = idxA === -1 ? 999 : idxA;
+      const rankB = idxB === -1 ? 999 : idxB;
+      return rankA - rankB;
+    });
+  }
+
   return parsed;
 }
 
@@ -279,6 +457,7 @@ function parseKeyEvents(
   for (let i = 0; i < details.length; i++) {
     const d = details[i];
     const typeText: string = d.type?.text || 'Event';
+    const lowerType = typeText.toLowerCase();
     const clock: string = d.clock?.displayValue || '';
     const teamId: string | undefined = d.team?.id;
     const playerName: string =
@@ -287,18 +466,21 @@ function parseKeyEvents(
       '';
 
     const isScoring = Boolean(d.scoringPlay);
-    const isPenalty = Boolean(d.penaltyKick) || typeText.toLowerCase().includes('penalty');
-    const isCard =
-      Boolean(d.yellowCard) ||
-      Boolean(d.redCard) ||
-      typeText.toLowerCase().includes('card');
+    const isPenalty = Boolean(d.penaltyKick) || lowerType.includes('penalty');
+    const isRedCard = Boolean(d.redCard) || lowerType.includes('red card');
+    const isYellowCard = Boolean(d.yellowCard) || lowerType.includes('yellow card');
+    const isSub = lowerType.includes('sub');
 
     const type: MatchKeyEvent['type'] = isPenalty
       ? 'penalty'
       : isScoring
       ? 'goal'
-      : isCard
+      : isRedCard
+      ? 'red-card'
+      : isYellowCard || lowerType.includes('card')
       ? 'card'
+      : isSub
+      ? 'substitution'
       : 'other';
 
     const teamSide: 'home' | 'away' =
@@ -315,6 +497,7 @@ function parseKeyEvents(
       teamId,
       teamSide,
       isScoring,
+      isRedCard,
     });
   }
 
@@ -337,11 +520,20 @@ function parseOfficialBroadcasters(competition: any): string[] {
   return Array.from(names);
 }
 
+function isPlaceholderName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return /^(tbd|tba|to be determined|winner of|loser of|home|away)$/i.test(
+    trimmed
+  );
+}
+
 function parseCompetitionToMatch(
   event: any,
   competition: any,
   sport: Exclude<SportCategory, 'all'>,
-  fallbackLeague: string
+  fallbackLeague: string,
+  summaryBaseUrl?: string
 ): LiveMatch | null {
   try {
     const competitors = competition.competitors || [];
@@ -355,6 +547,38 @@ function parseCompetitionToMatch(
     if (!home || !away) return null;
 
     const statusObj = competition.status || event.status;
+    const shortStatusText = (statusObj?.type?.shortDetail || '').trim().toUpperCase();
+    const detailStatusText = (statusObj?.type?.detail || '').trim().toUpperCase();
+    if (shortStatusText === 'TBD' || detailStatusText === 'TBD') {
+      return null;
+    }
+
+    const startTime = competition.date || event.date;
+    if (!startTime || Number.isNaN(new Date(startTime).getTime())) {
+      return null;
+    }
+
+    const homeName =
+      home.team?.displayName ||
+      home.team?.shortDisplayName ||
+      home.athlete?.displayName ||
+      home.athlete?.shortName ||
+      home.roster?.displayName ||
+      home.roster?.shortDisplayName ||
+      '';
+    const awayName =
+      away.team?.displayName ||
+      away.team?.shortDisplayName ||
+      away.athlete?.displayName ||
+      away.athlete?.shortName ||
+      away.roster?.displayName ||
+      away.roster?.shortDisplayName ||
+      '';
+
+    if (isPlaceholderName(homeName) || isPlaceholderName(awayName)) {
+      return null;
+    }
+
     const state = statusObj?.type?.state;
     const status: 'LIVE' | 'UPCOMING' | 'FT' =
       state === 'in' ? 'LIVE' : state === 'post' ? 'FT' : 'UPCOMING';
@@ -362,26 +586,15 @@ function parseCompetitionToMatch(
     const homeId = home.team?.id || home.id;
     const awayId = away.team?.id || away.id;
 
-    const homeName =
-      home.team?.displayName ||
-      home.team?.shortDisplayName ||
-      home.athlete?.displayName ||
-      home.athlete?.shortName ||
-      'Home';
-    const awayName =
-      away.team?.displayName ||
-      away.team?.shortDisplayName ||
-      away.athlete?.displayName ||
-      away.athlete?.shortName ||
-      'Away';
-
     const homeShort =
       home.team?.abbreviation ||
       home.athlete?.shortName ||
+      home.roster?.shortDisplayName ||
       homeName.slice(0, 3).toUpperCase();
     const awayShort =
       away.team?.abbreviation ||
       away.athlete?.shortName ||
+      away.roster?.shortDisplayName ||
       awayName.slice(0, 3).toUpperCase();
 
     const homeLogo =
@@ -393,26 +606,92 @@ function parseCompetitionToMatch(
       away.team?.logos?.[0]?.href ||
       away.athlete?.flag?.href;
 
+    let homeScore: string | number = state === 'pre' ? '-' : home.score ?? '0';
+    let awayScore: string | number = state === 'pre' ? '-' : away.score ?? '0';
+    let homeLinescores: string[] | undefined;
+    let awayLinescores: string[] | undefined;
+
+    if (
+      sport === 'tennis' &&
+      Array.isArray(home.linescores) &&
+      Array.isArray(away.linescores) &&
+      home.linescores.length > 0
+    ) {
+      homeLinescores = home.linescores.map((ls: any) =>
+        String(Math.round(ls.value ?? 0))
+      );
+      awayLinescores = away.linescores.map((ls: any) =>
+        String(Math.round(ls.value ?? 0))
+      );
+      homeScore =
+        state === 'pre'
+          ? '-'
+          : String(home.linescores.filter((ls: any) => ls.winner).length);
+      awayScore =
+        state === 'pre'
+          ? '-'
+          : String(away.linescores.filter((ls: any) => ls.winner).length);
+    } else if (
+      sport === 'basketball' &&
+      Array.isArray(home.linescores) &&
+      Array.isArray(away.linescores) &&
+      home.linescores.length > 0
+    ) {
+      homeLinescores = home.linescores.map((ls: any) =>
+        String(ls.displayValue ?? Math.round(ls.value ?? 0))
+      );
+      awayLinescores = away.linescores.map((ls: any) =>
+        String(ls.displayValue ?? Math.round(ls.value ?? 0))
+      );
+    }
+
     const clock = statusObj?.displayClock;
     const period = statusObj?.period;
+    const localKickoff = new Date(startTime).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
     const rawDetail =
-      statusObj?.type?.shortDetail ||
-      statusObj?.type?.detail ||
-      (status === 'LIVE'
-        ? clock
-          ? `${clock}${period ? ` • P${period}` : ''}`
-          : 'LIVE'
+      status === 'UPCOMING'
+        ? localKickoff
         : status === 'FT'
-        ? 'Full Time'
-        : 'Upcoming');
+        ? statusObj?.type?.shortDetail || 'FT'
+        : statusObj?.type?.shortDetail ||
+          statusObj?.type?.detail ||
+          (clock ? `${clock}${period ? ` • P${period}` : ''}` : 'LIVE');
 
+    const roundName =
+      sport === 'tennis' ? competition.round?.displayName : undefined;
+    const noteHeadline =
+      sport === 'tennis' ? competition.notes?.[0]?.text : undefined;
     const headline =
       competition.headlines?.[0]?.shortLinkText ||
-      competition.headlines?.[0]?.description;
+      competition.headlines?.[0]?.description ||
+      noteHeadline;
+
+    const venueParts = [
+      competition.venue?.fullName || event.venue?.fullName,
+      competition.venue?.court,
+    ].filter(Boolean);
+
+    const details: any[] = competition.details || [];
+    const yellowCardCount = details.filter((d) => Boolean(d.yellowCard)).length;
+    const redCardCount = details.filter((d) => Boolean(d.redCard)).length;
+    const homeFouls = (home.statistics || []).find(
+      (s: any) => s.name === 'foulsCommitted' || s.name === 'fouls'
+    )?.displayValue;
+    const awayFouls = (away.statistics || []).find(
+      (s: any) => s.name === 'foulsCommitted' || s.name === 'fouls'
+    )?.displayValue;
 
     return {
       id: `espn-${event.id}-${competition.id || '0'}`,
       espnEventId: String(event.id),
+      summaryUrl:
+        summaryBaseUrl && sport !== 'tennis'
+          ? `${summaryBaseUrl}?event=${event.id}`
+          : undefined,
       sport,
       league: fallbackLeague,
       homeTeam: {
@@ -420,7 +699,8 @@ function parseCompetitionToMatch(
         name: homeName,
         shortName: homeShort,
         logo: homeLogo,
-        score: state === 'pre' ? '-' : home.score ?? '0',
+        score: homeScore,
+        linescores: homeLinescores,
         stats: parseTeamStats(home),
       },
       awayTeam: {
@@ -428,15 +708,21 @@ function parseCompetitionToMatch(
         name: awayName,
         shortName: awayShort,
         logo: awayLogo,
-        score: state === 'pre' ? '-' : away.score ?? '0',
+        score: awayScore,
+        linescores: awayLinescores,
         stats: parseTeamStats(away),
       },
       status,
       statusDetail: rawDetail,
-      startTime: competition.date || event.date || new Date().toISOString(),
-      venue: competition.venue?.fullName || event.venue?.fullName,
+      startTime,
+      venue: venueParts.length > 0 ? venueParts.join(' • ') : undefined,
+      roundName,
       officialBroadcasters: parseOfficialBroadcasters(competition),
       keyEvents: parseKeyEvents(competition, homeId, awayId),
+      yellowCardCount,
+      redCardCount,
+      homeFouls: homeFouls !== undefined ? String(homeFouls) : undefined,
+      awayFouls: awayFouls !== undefined ? String(awayFouls) : undefined,
       headline,
       streams: buildMatchStreams(homeName, awayName, fallbackLeague, sport),
       whereToWatch: FREE_SPORTS_PLATFORMS.filter((p) =>
@@ -451,7 +737,8 @@ function parseCompetitionToMatch(
 function extractMatchesFromEspnEvent(
   event: any,
   sport: Exclude<SportCategory, 'all'>,
-  leagueTitle: string
+  leagueTitle: string,
+  summaryBaseUrl?: string
 ): LiveMatch[] {
   const results: LiveMatch[] = [];
 
@@ -462,7 +749,13 @@ function extractMatchesFromEspnEvent(
         : leagueTitle;
       const comps = group.competitions || [];
       for (const comp of comps) {
-        const parsed = parseCompetitionToMatch(event, comp, sport, groupName);
+        const parsed = parseCompetitionToMatch(
+          event,
+          comp,
+          sport,
+          groupName,
+          summaryBaseUrl
+        );
         if (parsed) results.push(parsed);
       }
     }
@@ -471,63 +764,1013 @@ function extractMatchesFromEspnEvent(
 
   const competitions = event.competitions || [];
   for (const comp of competitions) {
-    const parsed = parseCompetitionToMatch(event, comp, sport, leagueTitle);
+    const parsed = parseCompetitionToMatch(
+      event,
+      comp,
+      sport,
+      leagueTitle,
+      summaryBaseUrl
+    );
     if (parsed) results.push(parsed);
   }
 
   return results;
 }
 
-export async function fetchAllLiveMatches(): Promise<{
-  matches: LiveMatch[];
-  liveApiCount: number;
-  lastUpdated: string;
-}> {
+export function formatEspnDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+}
+
+export function toInputDateValue(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function fetchRawEspnDate(espnDate: string): Promise<LiveMatch[]> {
   const results = await Promise.allSettled(
     ESPN_ENDPOINTS.map(async (ep) => {
-      const res = await fetch(ep.url);
+      const url = `${ep.url}?dates=${espnDate}`;
+      const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       const leagueTitle = data.leagues?.[0]?.name || ep.leagueName;
+      const summaryBaseUrl = ep.url.replace('/scoreboard', '/summary');
       const events: any[] = data.events || [];
       const parsedMatches: LiveMatch[] = [];
       for (const ev of events) {
-        parsedMatches.push(...extractMatchesFromEspnEvent(ev, ep.sport, leagueTitle));
+        parsedMatches.push(
+          ...extractMatchesFromEspnEvent(ev, ep.sport, leagueTitle, summaryBaseUrl)
+        );
       }
       return parsedMatches;
     })
   );
 
-  const apiMatches: LiveMatch[] = [];
-  const seenIds = new Set<string>();
-
+  const list: LiveMatch[] = [];
   for (const r of results) {
     if (r.status === 'fulfilled') {
-      for (const match of r.value) {
-        if (!seenIds.has(match.id)) {
-          seenIds.add(match.id);
-          apiMatches.push(match);
-        }
-      }
+      list.push(...r.value);
+    }
+  }
+  return list;
+}
+
+/**
+ * Fetches matches strictly matching the user's local calendar day (`YYYY-MM-DD`),
+ * querying adjacent US-Eastern ESPN dates to cover all 24 local hours without date spillover or TBD leaks.
+ */
+export async function fetchMatchesForLocalDate(targetDateStr: string): Promise<{
+  matches: LiveMatch[];
+  liveApiCount: number;
+  lastUpdated: string;
+}> {
+  const [y, m, d] = targetDateStr.split('-').map(Number);
+  const targetDate = new Date(y, m - 1, d);
+  const tzOffsetMin = new Date().getTimezoneOffset();
+
+  const espnDatesToFetch = [formatEspnDate(targetDate)];
+  if (tzOffsetMin <= 300) {
+    espnDatesToFetch.push(formatEspnDate(new Date(y, m - 1, d - 1)));
+  } else {
+    espnDatesToFetch.push(formatEspnDate(new Date(y, m - 1, d + 1)));
+  }
+
+  const batches = await Promise.all(espnDatesToFetch.map(fetchRawEspnDate));
+  const seenIds = new Set<string>();
+  const todayStr = toInputDateValue(new Date());
+  const filteredMatches: LiveMatch[] = [];
+
+  for (const batch of batches) {
+    for (const match of batch) {
+      if (seenIds.has(match.id)) continue;
+      seenIds.add(match.id);
+
+      const matchLocalDay = toInputDateValue(new Date(match.startTime));
+      const isOnTargetDay = matchLocalDay === targetDateStr;
+      const isLiveToday = targetDateStr === todayStr && match.status === 'LIVE';
+
+      if (!isOnTargetDay && !isLiveToday) continue;
+
+      // On past dates, exclude stale unplayed placeholder fixtures still marked UPCOMING
+      if (targetDateStr < todayStr && match.status === 'UPCOMING') continue;
+
+      filteredMatches.push(match);
     }
   }
 
   const statusPriority = { LIVE: 0, UPCOMING: 1, FT: 2 };
-  apiMatches.sort((a, b) => {
-    const prioDiff = statusPriority[a.status] - statusPriority[b.status];
-    if (prioDiff !== 0) return prioDiff;
+  filteredMatches.sort((a, b) => {
+    if (targetDateStr === todayStr) {
+      const prioDiff = statusPriority[a.status] - statusPriority[b.status];
+      if (prioDiff !== 0) return prioDiff;
+    } else {
+      const aLive = a.status === 'LIVE' ? 0 : 1;
+      const bLive = b.status === 'LIVE' ? 0 : 1;
+      if (aLive !== bLive) return aLive - bLive;
+    }
     return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
   });
 
   return {
-    matches: apiMatches,
-    liveApiCount: apiMatches.length,
+    matches: filteredMatches,
+    liveApiCount: filteredMatches.length,
     lastUpdated: new Date().toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
     }),
   };
+}
+
+export async function fetchAllLiveMatches(dateParam?: string): Promise<{
+  matches: LiveMatch[];
+  liveApiCount: number;
+  lastUpdated: string;
+}> {
+  if (dateParam) {
+    if (dateParam.includes('-')) {
+      return fetchMatchesForLocalDate(dateParam);
+    }
+    if (dateParam.length === 8) {
+      return fetchMatchesForLocalDate(
+        `${dateParam.slice(0, 4)}-${dateParam.slice(4, 6)}-${dateParam.slice(6, 8)}`
+      );
+    }
+  }
+  return fetchMatchesForLocalDate(toInputDateValue(new Date()));
+}
+
+function parseSummaryRoster(
+  rosterEntry: any,
+  fallbackName: string,
+  fallbackShort: string
+): MatchTeamRoster | undefined {
+  if (
+    !rosterEntry ||
+    !Array.isArray(rosterEntry.roster) ||
+    rosterEntry.roster.length === 0
+  ) {
+    return undefined;
+  }
+  const starters: MatchRosterPlayer[] = [];
+  const subs: MatchRosterPlayer[] = [];
+
+  for (let i = 0; i < rosterEntry.roster.length; i++) {
+    const p = rosterEntry.roster[i];
+    const plays: any[] = p.plays || [];
+    const pStats: any[] = p.stats || [];
+    const statNum = (key: string): number => {
+      const found = pStats.find((s: any) => s.name === key);
+      const n = Number(found?.displayValue ?? found?.value ?? 0);
+      return Number.isNaN(n) ? 0 : n;
+    };
+
+    const goalsFromPlays = plays.filter((pl) => Boolean(pl.scoringPlay)).length;
+    const yellowFromPlays = plays.filter((pl) => Boolean(pl.yellowCard)).length;
+    const redFromPlays = plays.filter((pl) => Boolean(pl.redCard)).length;
+
+    const goals = Math.max(goalsFromPlays, statNum('totalGoals'));
+    const assists = statNum('goalAssists');
+    const fouls = statNum('foulsCommitted');
+    const yellowCards = Math.max(yellowFromPlays, statNum('yellowCards'));
+    const redCards = Math.max(redFromPlays, statNum('redCards'));
+    const shots = statNum('totalShots');
+    const onTarget = statNum('shotsOnTarget');
+    const subPlay = plays.find((pl) => Boolean(pl.substitution));
+
+    const chips: string[] = [];
+    if (assists > 0) chips.push(`${assists} AST`);
+    if (onTarget > 0) chips.push(`${onTarget}/${shots || onTarget} SOT`);
+    else if (shots > 0) chips.push(`${shots} SH`);
+    if (fouls > 0) chips.push(`${fouls} PF`);
+
+    const player: MatchRosterPlayer = {
+      id: String(p.athlete?.id || `${fallbackShort}-${i}`),
+      name: p.athlete?.displayName || p.athlete?.shortName || 'Player',
+      jersey: String(p.jersey || ''),
+      position: p.position?.abbreviation || '',
+      starter: Boolean(p.starter),
+      subbedIn: Boolean(p.subbedIn),
+      subbedOut: Boolean(p.subbedOut),
+      subClock: subPlay?.clock?.displayValue,
+      goals,
+      assists: assists > 0 ? assists : undefined,
+      fouls: fouls > 0 ? fouls : undefined,
+      yellowCards,
+      redCards,
+      statLine: chips.length > 0 ? chips.join(' • ') : undefined,
+    };
+
+    if (player.starter) {
+      starters.push(player);
+    } else {
+      subs.push(player);
+    }
+  }
+
+  return {
+    teamId: rosterEntry.team?.id ? String(rosterEntry.team.id) : undefined,
+    teamName: rosterEntry.team?.displayName || fallbackName,
+    teamShort: rosterEntry.team?.abbreviation || fallbackShort,
+    formation: rosterEntry.formation,
+    starters,
+    subs,
+  };
+}
+
+function parseBoxscorePlayersRoster(
+  boxPlayers: any[],
+  teamInfo: LiveMatch['homeTeam'],
+  fallbackIdx: number
+): MatchTeamRoster | undefined {
+  if (!Array.isArray(boxPlayers) || boxPlayers.length === 0) return undefined;
+  const teamBlock =
+    boxPlayers.find(
+      (bp) =>
+        (teamInfo.id && String(bp.team?.id) === String(teamInfo.id)) ||
+        bp.team?.displayName?.toLowerCase() === teamInfo.name.toLowerCase()
+    ) || boxPlayers[fallbackIdx];
+
+  if (!teamBlock) return undefined;
+  const statGroup = teamBlock.statistics?.[0];
+  const labels: string[] = statGroup?.labels || [];
+  const athletes: any[] = statGroup?.athletes || [];
+  if (athletes.length === 0) return undefined;
+
+  const starters: MatchRosterPlayer[] = [];
+  const subs: MatchRosterPlayer[] = [];
+
+  const getCol = (statsArr: string[], colName: string): string | undefined => {
+    const idx = labels.indexOf(colName);
+    if (idx === -1) return undefined;
+    const v = statsArr[idx];
+    return v !== undefined && v !== '' ? String(v) : undefined;
+  };
+
+  for (let i = 0; i < athletes.length; i++) {
+    const a = athletes[i];
+    const statsArr: string[] = a.stats || [];
+    const didNotPlay = Boolean(a.didNotPlay) || statsArr.length === 0;
+    const min = getCol(statsArr, 'MIN');
+    const pts = getCol(statsArr, 'PTS');
+    const reb = getCol(statsArr, 'REB');
+    const ast = getCol(statsArr, 'AST');
+    const pf = getCol(statsArr, 'PF');
+    const stl = getCol(statsArr, 'STL');
+    const blk = getCol(statsArr, 'BLK');
+
+    const lineParts: string[] = [];
+    if (didNotPlay) {
+      lineParts.push('DNP');
+    } else {
+      if (pts !== undefined) lineParts.push(`${pts} PTS`);
+      if (reb !== undefined) lineParts.push(`${reb} REB`);
+      if (ast !== undefined) lineParts.push(`${ast} AST`);
+      if (stl && stl !== '0') lineParts.push(`${stl} STL`);
+      if (blk && blk !== '0') lineParts.push(`${blk} BLK`);
+      if (pf && pf !== '0') lineParts.push(`${pf} PF`);
+      if (min) lineParts.push(`${min}m`);
+    }
+
+    const foulsNum = pf ? parseInt(pf, 10) || 0 : 0;
+    const assistsNum = ast ? parseInt(ast, 10) || 0 : 0;
+
+    const player: MatchRosterPlayer = {
+      id: String(a.athlete?.id || `${teamInfo.shortName}-bx-${i}`),
+      name: a.athlete?.displayName || a.athlete?.shortName || 'Player',
+      jersey: String(a.athlete?.jersey || ''),
+      position: a.athlete?.position?.abbreviation || '',
+      starter: Boolean(a.starter),
+      subbedIn: !a.starter && !didNotPlay,
+      subbedOut: false,
+      goals: 0,
+      assists: assistsNum > 0 ? assistsNum : undefined,
+      fouls: foulsNum > 0 ? foulsNum : undefined,
+      yellowCards: 0,
+      redCards: 0,
+      minutes: min,
+      didNotPlay,
+      statLine: lineParts.join(' • '),
+    };
+
+    if (player.starter) {
+      starters.push(player);
+    } else {
+      subs.push(player);
+    }
+  }
+
+  if (starters.length === 0 && subs.length === 0) return undefined;
+
+  return {
+    teamId: teamBlock.team?.id ? String(teamBlock.team.id) : teamInfo.id,
+    teamName: teamBlock.team?.displayName || teamInfo.name,
+    teamShort: teamBlock.team?.abbreviation || teamInfo.shortName,
+    starters,
+    subs,
+  };
+}
+
+async function fetchTeamSquadFallback(
+  summaryUrl: string,
+  teamInfo: LiveMatch['homeTeam'],
+  sport: LiveMatch['sport']
+): Promise<MatchTeamRoster | undefined> {
+  if (!teamInfo.id || (sport !== 'football' && sport !== 'basketball')) {
+    return undefined;
+  }
+  try {
+    const baseUrl = summaryUrl.split('/summary')[0];
+    const res = await fetch(`${baseUrl}/teams/${teamInfo.id}/roster`);
+    if (!res.ok) return undefined;
+    const data = await res.json();
+
+    const rawAthletes: any[] = [];
+    for (const entry of data.athletes || []) {
+      if (Array.isArray(entry.items)) {
+        rawAthletes.push(...entry.items);
+      } else {
+        rawAthletes.push(entry);
+      }
+    }
+    if (rawAthletes.length === 0) return undefined;
+
+    const posRank = (pos: string): number => {
+      const p = pos.toUpperCase();
+      if (p === 'G' || p === 'GK' || p === 'PG') return 1;
+      if (p === 'D' || p === 'SG') return 2;
+      if (p === 'M' || p === 'SF') return 3;
+      if (p === 'F' || p === 'PF') return 4;
+      if (p === 'C') return 5;
+      return 6;
+    };
+
+    const players: MatchRosterPlayer[] = rawAthletes
+      .slice(0, 26)
+      .map((a: any, idx: number) => ({
+        id: String(a.id || `${teamInfo.shortName}-sq-${idx}`),
+        name: a.displayName || a.fullName || a.shortName || 'Player',
+        jersey: String(a.jersey || ''),
+        position: String(a.position?.abbreviation || ''),
+        starter: true,
+        subbedIn: false,
+        subbedOut: false,
+        goals: 0,
+        yellowCards: 0,
+        redCards: 0,
+      }))
+      .sort((a, b) => posRank(a.position) - posRank(b.position));
+
+    return {
+      teamId: teamInfo.id,
+      teamName: data.team?.displayName || teamInfo.name,
+      teamShort: data.team?.abbreviation || teamInfo.shortName,
+      isProbableSquad: true,
+      starters: players,
+      subs: [],
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function americanMoneylineToProb(ml: unknown): number | null {
+  if (ml === undefined || ml === null || ml === '') return null;
+  if (typeof ml === 'string' && /^ev(en)?$/i.test(ml.trim())) return 0.5;
+  const n = Number(ml);
+  if (!Number.isFinite(n) || n === 0) return null;
+  return n < 0 ? (-n) / (-n + 100) : 100 / (n + 100);
+}
+
+function computeMatchPrediction(
+  data: any,
+  match: LiveMatch,
+  homeForm: TeamFormMatch[],
+  awayForm: TeamFormMatch[],
+  h2h?: MatchH2H
+): MatchPrediction | undefined {
+  // 1. Live Win Probability (for live/completed NBA/NCAA games when available)
+  const wpArr: any[] = Array.isArray(data.winprobability)
+    ? data.winprobability
+    : [];
+  if (wpArr.length > 0 && match.status !== 'UPCOMING') {
+    const latest = wpArr[wpArr.length - 1];
+    const hVal = Number(latest?.homeWinPercentage);
+    if (Number.isFinite(hVal) && hVal >= 0 && hVal <= 1) {
+      const homeWinPct = Math.round(hVal * 100);
+      const awayWinPct = Math.max(0, 100 - homeWinPct);
+      const favoriteSide: MatchPrediction['favoriteSide'] =
+        Math.abs(homeWinPct - awayWinPct) <= 3
+          ? 'even'
+          : homeWinPct > awayWinPct
+          ? 'home'
+          : 'away';
+      return {
+        homeWinPct,
+        awayWinPct,
+        favoriteSide,
+        favoriteName:
+          favoriteSide === 'home'
+            ? match.homeTeam.name
+            : favoriteSide === 'away'
+            ? match.awayTeam.name
+            : 'Even Matchup',
+        source: 'Live Win Probability',
+      };
+    }
+  }
+
+  // 2. ESPN Odds / Pickcenter implied probabilities
+  const oddsObj = data.pickcenter?.[0] || data.odds?.[0];
+  if (oddsObj) {
+    const hRaw = americanMoneylineToProb(oddsObj.homeTeamOdds?.moneyLine);
+    const aRaw = americanMoneylineToProb(oddsObj.awayTeamOdds?.moneyLine);
+    const dRaw =
+      match.sport === 'football'
+        ? americanMoneylineToProb(oddsObj.drawOdds?.moneyLine)
+        : null;
+
+    if (hRaw !== null && aRaw !== null) {
+      const sum = hRaw + aRaw + (dRaw ?? 0);
+      if (sum > 0) {
+        let homeWinPct = Math.round((hRaw / sum) * 100);
+        let awayWinPct = Math.round((aRaw / sum) * 100);
+        let drawPct = dRaw !== null ? Math.round((dRaw / sum) * 100) : undefined;
+
+        if (drawPct !== undefined) {
+          const diff = 100 - (homeWinPct + drawPct + awayWinPct);
+          if (homeWinPct >= awayWinPct) homeWinPct += diff;
+          else awayWinPct += diff;
+        } else {
+          awayWinPct = Math.max(0, 100 - homeWinPct);
+        }
+
+        const favoriteSide: MatchPrediction['favoriteSide'] =
+          Math.abs(homeWinPct - awayWinPct) <= 3
+            ? 'even'
+            : homeWinPct > awayWinPct
+            ? 'home'
+            : 'away';
+
+        return {
+          homeWinPct,
+          drawPct,
+          awayWinPct,
+          favoriteSide,
+          favoriteName:
+            favoriteSide === 'home'
+              ? match.homeTeam.name
+              : favoriteSide === 'away'
+              ? match.awayTeam.name
+              : 'Tight Contest',
+          source: 'ESPN Odds',
+          details: oddsObj.details ? String(oddsObj.details) : undefined,
+          overUnder: oddsObj.overUnder ? `O/U ${oddsObj.overUnder}` : undefined,
+        };
+      }
+    }
+  }
+
+  // 3. Form & H2H Model fallback
+  if (homeForm.length > 0 || awayForm.length > 0 || h2h) {
+    const scoreForm = (form: TeamFormMatch[]) =>
+      form.reduce((acc, f) => acc + (f.result === 'W' ? 3 : f.result === 'D' ? 1 : 0), 0);
+
+    let homePower = scoreForm(homeForm) + 1.2; // slight home advantage
+    let awayPower = scoreForm(awayForm) + 0.4;
+
+    if (h2h && h2h.events.length > 0) {
+      for (const ev of h2h.events) {
+        const hs = Number(ev.homeScore);
+        const as = Number(ev.awayScore);
+        if (Number.isNaN(hs) || Number.isNaN(as)) continue;
+        const hMatchesHomeTeam = ev.homeTeam
+          .toLowerCase()
+          .includes(match.homeTeam.shortName.toLowerCase()) ||
+          match.homeTeam.name.toLowerCase().includes(ev.homeTeam.toLowerCase());
+        if (hs > as) {
+          if (hMatchesHomeTeam) homePower += 1.5;
+          else awayPower += 1.5;
+        } else if (as > hs) {
+          if (hMatchesHomeTeam) awayPower += 1.5;
+          else homePower += 1.5;
+        } else {
+          homePower += 0.5;
+          awayPower += 0.5;
+        }
+      }
+    }
+
+    const total = Math.max(1, homePower + awayPower);
+    if (match.sport === 'football') {
+      const closeness = 1 - Math.abs(homePower - awayPower) / total;
+      const drawPct = Math.round(18 + closeness * 12);
+      const rem = 100 - drawPct;
+      const homeWinPct = Math.round((homePower / total) * rem);
+      const awayWinPct = Math.max(0, rem - homeWinPct);
+      const favoriteSide: MatchPrediction['favoriteSide'] =
+        Math.abs(homeWinPct - awayWinPct) <= 3
+          ? 'even'
+          : homeWinPct > awayWinPct
+          ? 'home'
+          : 'away';
+      return {
+        homeWinPct,
+        drawPct,
+        awayWinPct,
+        favoriteSide,
+        favoriteName:
+          favoriteSide === 'home'
+            ? match.homeTeam.name
+            : favoriteSide === 'away'
+            ? match.awayTeam.name
+            : 'Even Matchup',
+        source: 'Form & H2H Model',
+      };
+    }
+
+    const homeWinPct = Math.round((homePower / total) * 100);
+    const awayWinPct = Math.max(0, 100 - homeWinPct);
+    const favoriteSide: MatchPrediction['favoriteSide'] =
+      Math.abs(homeWinPct - awayWinPct) <= 3
+        ? 'even'
+        : homeWinPct > awayWinPct
+        ? 'home'
+        : 'away';
+    return {
+      homeWinPct,
+      awayWinPct,
+      favoriteSide,
+      favoriteName:
+        favoriteSide === 'home'
+          ? match.homeTeam.name
+          : favoriteSide === 'away'
+          ? match.awayTeam.name
+          : 'Even Matchup',
+      source: 'Form & H2H Model',
+    };
+  }
+
+  return undefined;
+}
+
+function parseSummaryForm(formBlock: any): TeamFormMatch[] {
+  if (!formBlock || !Array.isArray(formBlock.events)) return [];
+  return formBlock.events.slice(0, 5).map((ev: any) => {
+    const resRaw = String(ev.gameResult || 'D').toUpperCase();
+    const result: 'W' | 'D' | 'L' =
+      resRaw === 'W' ? 'W' : resRaw === 'L' ? 'L' : 'D';
+    return {
+      result,
+      score: String(ev.score || '-'),
+      opponent: ev.opponent?.abbreviation || ev.opponent?.displayName || '',
+    };
+  });
+}
+
+/**
+ * Fetches full match summary details from ESPN across all sports:
+ * Goals + Assists, Substitutions, Cards, Fouls & Play-by-Play (including NBA/NCAA plays),
+ * Full Boxscore Team & Player Stats, Starting Lineups / Expected Squads,
+ * Last 5 Form, Head-to-Head, Key Leaders, Injuries, Officials, and Venue/Attendance.
+ */
+export async function fetchMatchSummary(
+  match: LiveMatch
+): Promise<MatchSummaryDetails | null> {
+  if (!match.summaryUrl) return null;
+  try {
+    const res = await fetch(match.summaryUrl);
+    if (!res.ok) return null;
+    const data = await res.json();
+
+    // 1. Parse Key Events (Soccer keyEvents: Goals + Assists, Subs, Yellow/Red Cards, Fouls, VAR)
+    const rawKeyEvents: any[] = data.keyEvents || [];
+    const keyEvents: MatchKeyEvent[] = [];
+
+    for (let i = 0; i < rawKeyEvents.length; i++) {
+      const e = rawKeyEvents[i];
+      const typeText: string = e.type?.text || '';
+      const lower = typeText.toLowerCase();
+      const clock: string = e.clock?.displayValue || '';
+      const detailText: string = e.text || e.shortText || '';
+
+      const isScoring = Boolean(e.scoringPlay);
+      const isSub = lower.includes('substitution');
+      const isRed = lower.includes('red card');
+      const isYellow = lower.includes('yellow card');
+      const isPenalty = lower.includes('penalty');
+      const isFoul = lower.includes('foul');
+
+      if (
+        !isScoring &&
+        !isSub &&
+        !isRed &&
+        !isYellow &&
+        !isFoul &&
+        !lower.includes('var') &&
+        !detailText &&
+        !clock
+      ) {
+        continue;
+      }
+
+      if (
+        !isScoring &&
+        !isSub &&
+        !isRed &&
+        !isYellow &&
+        !isFoul &&
+        !lower.includes('var')
+      ) {
+        continue;
+      }
+
+      const participants: any[] = e.participants || [];
+      const playerName = participants[0]?.athlete?.displayName || '';
+
+      let assistName: string | undefined;
+      if (isScoring) {
+        assistName =
+          participants[1]?.athlete?.displayName ||
+          /Assisted by ([^.]+)/i.exec(detailText)?.[1]?.trim();
+      }
+
+      let playerOutName: string | undefined;
+      if (isSub) {
+        playerOutName =
+          participants[1]?.athlete?.displayName ||
+          /replaces ([^.]+)/i.exec(detailText)?.[1]?.trim();
+      }
+
+      const eventTeamId = e.team?.id ? String(e.team.id) : undefined;
+      const isAway =
+        (eventTeamId &&
+          match.awayTeam.id &&
+          eventTeamId === String(match.awayTeam.id)) ||
+        (e.team?.displayName &&
+          e.team.displayName.toLowerCase() === match.awayTeam.name.toLowerCase());
+
+      const type: MatchKeyEvent['type'] = isSub
+        ? 'substitution'
+        : isRed
+        ? 'red-card'
+        : isYellow
+        ? 'card'
+        : isPenalty
+        ? 'penalty'
+        : isScoring
+        ? 'goal'
+        : isFoul
+        ? 'foul'
+        : 'other';
+
+      keyEvents.push({
+        id: String(e.id || `sum-ev-${i}-${clock}`),
+        clock,
+        type,
+        typeText,
+        playerName,
+        assistName,
+        playerOutName,
+        detailText,
+        teamId: eventTeamId,
+        teamSide: isAway ? 'away' : 'home',
+        isScoring,
+        isRedCard: isRed,
+      });
+    }
+
+    // 2. Parse Minute-by-Minute Commentary (Soccer commentary)
+    const rawComm: any[] = data.commentary || [];
+    const commentary: MatchCommentaryItem[] = [];
+    for (let i = 0; i < rawComm.length; i++) {
+      const c = rawComm[i];
+      const text: string = c.text || '';
+      if (!text) continue;
+      const clock: string = c.time?.displayValue || '';
+      const typeText: string = c.play?.type?.text || '';
+      const combined = `${typeText} ${text}`.toLowerCase();
+
+      const category: MatchCommentaryItem['category'] = combined.includes('goal')
+        ? 'goal'
+        : combined.includes('card')
+        ? 'card'
+        : combined.includes('foul') || combined.includes('free kick')
+        ? 'foul'
+        : combined.includes('substitution')
+        ? 'sub'
+        : combined.includes('shot') ||
+          combined.includes('save') ||
+          combined.includes('attempt') ||
+          combined.includes('corner')
+        ? 'shot'
+        : 'other';
+
+      commentary.push({
+        id: String(c.id || `comm-${i}-${clock}`),
+        clock,
+        typeText,
+        text,
+        category,
+      });
+    }
+    commentary.reverse();
+
+    // 2b. Parse Basketball Play-by-Play (`data.plays`) when keyEvents/commentary are absent
+    const rawPlays: any[] = Array.isArray(data.plays) ? data.plays : [];
+    if (keyEvents.length === 0 && rawPlays.length > 0) {
+      const highlightPlays: MatchKeyEvent[] = [];
+      for (let i = 0; i < rawPlays.length; i++) {
+        const pl = rawPlays[i];
+        const typeText = String(pl.type?.text || '').replace(/\n/g, ' ');
+        const lower = typeText.toLowerCase();
+        const text = String(pl.text || '');
+        const lowerText = text.toLowerCase();
+
+        const isFoul =
+          lower.includes('foul') || lowerText.includes('foul');
+        const isTechOrFlagrant =
+          lower.includes('technical') || lower.includes('flagrant');
+        const isScoring = Boolean(pl.scoringPlay);
+        const isHighlightShot =
+          isScoring &&
+          (Number(pl.scoreValue) === 3 ||
+            lower.includes('dunk') ||
+            lowerText.includes('three point'));
+
+        if (!isFoul && !isTechOrFlagrant && !isHighlightShot) continue;
+
+        const periodNum = pl.period?.number ? `Q${pl.period.number}` : '';
+        const clock = [periodNum, pl.clock?.displayValue].filter(Boolean).join(' ');
+        const eventTeamId = pl.team?.id ? String(pl.team.id) : undefined;
+        const isAway =
+          eventTeamId &&
+          match.awayTeam.id &&
+          eventTeamId === String(match.awayTeam.id);
+
+        highlightPlays.push({
+          id: String(pl.id || `play-ev-${i}`),
+          clock,
+          type: isTechOrFlagrant ? 'card' : isFoul ? 'foul' : 'goal',
+          typeText: isScoring
+            ? `${pl.shortDescription || `+${pl.scoreValue || 2} PTS`} (${pl.awayScore ?? 0}-${pl.homeScore ?? 0})`
+            : typeText || 'Play',
+          playerName: text,
+          detailText: isScoring ? typeText : undefined,
+          teamId: eventTeamId,
+          teamSide: isAway ? 'away' : 'home',
+          isScoring,
+          isRedCard: isTechOrFlagrant,
+        });
+      }
+      keyEvents.push(...highlightPlays.reverse().slice(0, 80));
+    }
+
+    if (commentary.length === 0 && rawPlays.length > 0) {
+      const reversedPlays = [...rawPlays].reverse().slice(0, 140);
+      for (let i = 0; i < reversedPlays.length; i++) {
+        const pl = reversedPlays[i];
+        const text = String(pl.text || '');
+        if (!text) continue;
+        const typeText = String(pl.type?.text || '').replace(/\n/g, ' ');
+        const lower = `${typeText} ${text}`.toLowerCase();
+        const periodNum = pl.period?.number ? `Q${pl.period.number}` : '';
+        const clock = [periodNum, pl.clock?.displayValue].filter(Boolean).join(' ');
+
+        const category: MatchCommentaryItem['category'] =
+          lower.includes('technical') || lower.includes('flagrant')
+            ? 'card'
+            : lower.includes('foul')
+            ? 'foul'
+            : pl.scoringPlay
+            ? 'goal'
+            : lower.includes('shot') ||
+              lower.includes('layup') ||
+              lower.includes('dunk') ||
+              lower.includes('block') ||
+              lower.includes('rebound')
+            ? 'shot'
+            : 'other';
+
+        commentary.push({
+          id: String(pl.id || `bball-comm-${i}`),
+          clock,
+          typeText:
+            pl.homeScore !== undefined && pl.awayScore !== undefined
+              ? `${typeText} (${pl.awayScore}-${pl.homeScore})`
+              : typeText,
+          text,
+          category,
+        });
+      }
+    }
+
+    // 3. Parse Boxscore Team Stats (All Sports, with percentage & duplicate handling)
+    const boxTeams: any[] = data.boxscore?.teams || [];
+    const findTeamBox = (
+      side: 'home' | 'away',
+      teamInfo: LiveMatch['homeTeam'],
+      fallbackIdx: number
+    ) =>
+      boxTeams.find(
+        (t) =>
+          (teamInfo.id && String(t.team?.id) === String(teamInfo.id)) ||
+          t.team?.displayName?.toLowerCase() === teamInfo.name.toLowerCase() ||
+          t.homeAway === side
+      ) || boxTeams[fallbackIdx];
+
+    const homeBox = findTeamBox('home', match.homeTeam, 0);
+    const awayBox = findTeamBox('away', match.awayTeam, 1);
+
+    const homeStats = homeBox ? parseTeamStats(homeBox, true) : [];
+    const awayStats = awayBox ? parseTeamStats(awayBox, true) : [];
+    const isPreMatchStats =
+      match.status === 'UPCOMING' &&
+      (homeStats.length > 0 || awayStats.length > 0);
+
+    // 4. Parse Rosters & Formations (Soccer `rosters`, Basketball `boxscore.players`, or Team Squad fallback for Upcoming)
+    const rawRosters: any[] = data.rosters || [];
+    const findRoster = (
+      side: 'home' | 'away',
+      teamInfo: LiveMatch['homeTeam'],
+      fallbackIdx: number
+    ) =>
+      rawRosters.find(
+        (r) =>
+          r.homeAway === side ||
+          (teamInfo.id && String(r.team?.id) === String(teamInfo.id)) ||
+          r.team?.displayName?.toLowerCase() === teamInfo.name.toLowerCase()
+      ) || rawRosters[fallbackIdx];
+
+    let homeRoster = parseSummaryRoster(
+      findRoster('home', match.homeTeam, 0),
+      match.homeTeam.name,
+      match.homeTeam.shortName
+    );
+    let awayRoster = parseSummaryRoster(
+      findRoster('away', match.awayTeam, 1),
+      match.awayTeam.name,
+      match.awayTeam.shortName
+    );
+
+    const boxPlayers: any[] = data.boxscore?.players || [];
+    if (!homeRoster && !awayRoster && boxPlayers.length > 0) {
+      homeRoster = parseBoxscorePlayersRoster(boxPlayers, match.homeTeam, 1);
+      awayRoster = parseBoxscorePlayersRoster(boxPlayers, match.awayTeam, 0);
+    }
+
+    if (!homeRoster && !awayRoster) {
+      const [fallbackHome, fallbackAway] = await Promise.all([
+        fetchTeamSquadFallback(match.summaryUrl, match.homeTeam, match.sport),
+        fetchTeamSquadFallback(match.summaryUrl, match.awayTeam, match.sport),
+      ]);
+      homeRoster = fallbackHome;
+      awayRoster = fallbackAway;
+    }
+
+    // 5. Parse Last 5 Form
+    const lfg: any[] = data.lastFiveGames || [];
+    const findForm = (teamInfo: LiveMatch['homeTeam'], fallbackIdx: number) =>
+      lfg.find(
+        (f) =>
+          (teamInfo.id && String(f.team?.id) === String(teamInfo.id)) ||
+          f.team?.displayName?.toLowerCase() === teamInfo.name.toLowerCase()
+      ) || lfg[fallbackIdx];
+
+    const homeForm = parseSummaryForm(findForm(match.homeTeam, 0));
+    const awayForm = parseSummaryForm(findForm(match.awayTeam, 1));
+
+    // 6. Parse Leaders (Top Players / Season Leaders)
+    const leaders: MatchLeaderItem[] = [];
+    for (const teamLeaderBlock of data.leaders || []) {
+      const tId = teamLeaderBlock.team?.id ? String(teamLeaderBlock.team.id) : '';
+      const tName = String(teamLeaderBlock.team?.displayName || '');
+      const isAway =
+        (tId && match.awayTeam.id && tId === String(match.awayTeam.id)) ||
+        tName.toLowerCase() === match.awayTeam.name.toLowerCase();
+      const teamSide: 'home' | 'away' = isAway ? 'away' : 'home';
+      const teamShort =
+        teamLeaderBlock.team?.abbreviation ||
+        (isAway ? match.awayTeam.shortName : match.homeTeam.shortName);
+
+      for (const cat of (teamLeaderBlock.leaders || []).slice(0, 4)) {
+        const top = cat.leaders?.[0];
+        const playerName = top?.athlete?.displayName || top?.athlete?.shortName;
+        if (!playerName) continue;
+        leaders.push({
+          category: String(cat.displayName || cat.name || 'Stat'),
+          playerName,
+          displayValue: String(top.displayValue ?? ''),
+          teamSide,
+          teamShort,
+        });
+      }
+    }
+
+    // 7. Parse Head-to-Head (`seasonseries`)
+    let h2h: MatchH2H | undefined;
+    const rawSeries = Array.isArray(data.seasonseries) ? data.seasonseries[0] : null;
+    if (rawSeries && Array.isArray(rawSeries.events) && rawSeries.events.length > 0) {
+      const events: MatchH2HEvent[] = rawSeries.events.slice(0, 5).map((ev: any, idx: number) => {
+        const comps: any[] = ev.competitors || [];
+        const h = comps.find((c) => c.homeAway === 'home') || comps[0];
+        const a = comps.find((c) => c.homeAway === 'away') || comps[1];
+        return {
+          id: String(ev.id || `h2h-${idx}`),
+          date: ev.date
+            ? new Date(ev.date).toLocaleDateString(undefined, {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+              })
+            : '',
+          homeTeam: h?.team?.displayName || h?.team?.abbreviation || 'Home',
+          awayTeam: a?.team?.displayName || a?.team?.abbreviation || 'Away',
+          homeScore: String(h?.score ?? '-'),
+          awayScore: String(a?.score ?? '-'),
+        };
+      });
+      h2h = {
+        summary: String(rawSeries.summary || rawSeries.title || 'Previous Meetings'),
+        seriesScore: rawSeries.seriesScore ? String(rawSeries.seriesScore) : undefined,
+        events,
+      };
+    }
+
+    // 8. Parse Injuries
+    const injuries: MatchInjuryItem[] = [];
+    for (const injBlock of data.injuries || []) {
+      const tId = injBlock.team?.id ? String(injBlock.team.id) : '';
+      const tName = String(injBlock.team?.displayName || '');
+      const isAway =
+        (tId && match.awayTeam.id && tId === String(match.awayTeam.id)) ||
+        tName.toLowerCase() === match.awayTeam.name.toLowerCase();
+      for (const inj of (injBlock.injuries || []).slice(0, 8)) {
+        const playerName = inj.athlete?.displayName || inj.athlete?.shortName;
+        if (!playerName) continue;
+        injuries.push({
+          playerName,
+          position: inj.athlete?.position?.abbreviation,
+          status: String(inj.status || 'Questionable'),
+          detail: inj.details?.type || inj.shortComment,
+          teamSide: isAway ? 'away' : 'home',
+          teamName: tName || (isAway ? match.awayTeam.name : match.homeTeam.name),
+        });
+      }
+    }
+
+    // 9. Parse Period Linescores from Header (if missing on scoreboard) & Officials / Venue
+    const headerComps: any[] = data.header?.competitions?.[0]?.competitors || [];
+    const headerHome = headerComps.find((c) => c.homeAway === 'home');
+    const headerAway = headerComps.find((c) => c.homeAway === 'away');
+    const homeLinescores = Array.isArray(headerHome?.linescores) && headerHome.linescores.length > 0
+      ? headerHome.linescores.map((ls: any) => String(ls.displayValue ?? ls.value ?? 0))
+      : undefined;
+    const awayLinescores = Array.isArray(headerAway?.linescores) && headerAway.linescores.length > 0
+      ? headerAway.linescores.map((ls: any) => String(ls.displayValue ?? ls.value ?? 0))
+      : undefined;
+
+    const officials: string[] = (data.gameInfo?.officials || [])
+      .map((o: any) => o.displayName || o.fullName)
+      .filter(Boolean);
+
+    const v = data.gameInfo?.venue;
+    const cityCountry = [v?.address?.city, v?.address?.country]
+      .filter(Boolean)
+      .join(', ');
+    const venueDetail = [v?.fullName, cityCountry].filter(Boolean).join(' • ');
+
+    const prediction = computeMatchPrediction(data, match, homeForm, awayForm, h2h);
+
+    return {
+      eventId: String(match.espnEventId || match.id),
+      keyEvents,
+      commentary,
+      homeStats,
+      awayStats,
+      homeRoster,
+      awayRoster,
+      homeForm,
+      awayForm,
+      leaders: leaders.length > 0 ? leaders : undefined,
+      h2h,
+      prediction,
+      injuries: injuries.length > 0 ? injuries : undefined,
+      officials: officials.length > 0 ? officials : undefined,
+      isPreMatchStats,
+      homeLinescores,
+      awayLinescores,
+      attendance: data.gameInfo?.attendance,
+      venueDetail: venueDetail || undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
